@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -24,24 +24,16 @@ const DATA_FILE = path.resolve(ROOT, process.env.ROSTER_FILE || "data/roster.jso
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
 const MAX_BODY_BYTES = 64 * 1024;
-const COOKIE_NAME = "soulcity_session";
-const SESSION_TTL_SECONDS = 60 * 60 * 8;
 const ROLE_CHECK_CACHE_MS = 60 * 1000;
 const VALID_STATUSES = new Set(["Active", "Reserve", "LOA"]);
-
-const oauth = {
-  clientId: process.env.DISCORD_CLIENT_ID || "",
-  clientSecret: process.env.DISCORD_CLIENT_SECRET || "",
-  redirectUri: process.env.DISCORD_REDIRECT_URI || `${PUBLIC_BASE_URL}/auth/discord/callback`,
-  sessionSecret: process.env.SESSION_SECRET || "",
-  guildId: process.env.DISCORD_GUILD_ID || "",
-  adminRoleId: process.env.DISCORD_ADMIN_ROLE_ID || "",
-};
-const oauthEnabled = Boolean(
-  oauth.clientId && oauth.clientSecret && oauth.redirectUri && oauth.sessionSecret,
-);
-const pendingOAuthStates = new Map();
-const sessions = new Map();
+const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || "";
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const DISCORD_GUILD_ID = process.env.DISCORD_GUILD_ID || "";
+const DISCORD_ADMIN_ROLE_ID = process.env.DISCORD_ADMIN_ROLE_ID || "";
+const supabaseOrigin = SUPABASE_URL ? new URL(SUPABASE_URL).origin : "";
+const supabaseAuthEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+const supabaseDatabaseEnabled = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
 const adminRoleCache = new Map();
 let writeQueue = Promise.resolve();
 
@@ -105,112 +97,132 @@ export function validateMember(input, { partial = false } = {}) {
   return result;
 }
 
-function sign(value) {
-  return createHmac("sha256", oauth.sessionSecret).update(value).digest("base64url");
-}
-
-function createSession(user) {
-  const now = Math.floor(Date.now() / 1000);
-  const sid = randomBytes(32).toString("base64url");
-  const payload = Buffer.from(
-    JSON.stringify({
-      sid,
-      exp: now + SESSION_TTL_SECONDS,
-    }),
-  ).toString("base64url");
-  for (const [sessionId, session] of sessions) {
-    if (session.exp <= now) {
-      sessions.delete(sessionId);
-      adminRoleCache.delete(sessionId);
-    }
+function getDiscordProviderToken(request) {
+  const token = request.headers["x-discord-provider-token"];
+  if (token === undefined) return "";
+  if (typeof token !== "string" || token.length > 8192) {
+    throw Object.assign(new Error("Invalid Discord provider token header."), { status: 400 });
   }
-  sessions.set(sid, {
-    sid,
-    id: user.id,
-    username: user.username,
-    accessToken: user.accessToken,
-    exp: now + SESSION_TTL_SECONDS,
-  });
-  return `${payload}.${sign(payload)}`;
+  return token;
 }
 
-function readSession(request) {
-  if (!oauthEnabled) return null;
-  const cookie = (request.headers.cookie || "")
-    .split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${COOKIE_NAME}=`))
-    ?.slice(COOKIE_NAME.length + 1);
-  if (!cookie) return null;
-  const [payload, signature] = cookie.split(".");
-  if (!payload || !signature) return null;
-
-  const expected = Buffer.from(sign(payload));
-  const actual = Buffer.from(signature);
-  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
-
-  try {
-    const cookieSession = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    const session = sessions.get(cookieSession.sid);
-    if (!session || session.exp !== cookieSession.exp || session.exp <= Date.now() / 1000) return null;
-    return session;
-  } catch {
-    return null;
+async function authenticateUser(request) {
+  const authorization = request.headers.authorization || "";
+  const token = authorization.match(/^Bearer\s+(\S+)$/i)?.[1];
+  if (!token) return null;
+  if (token.length > 8192) {
+    throw Object.assign(new Error("Invalid Supabase access token."), { status: 401 });
   }
-}
-
-async function hasAdminRole(session) {
-  if (!session || !oauth.guildId || !oauth.adminRoleId) return false;
-
-  const now = Date.now();
-  const cached = adminRoleCache.get(session.sid);
-  if (cached && cached.checkedAt > now - ROLE_CHECK_CACHE_MS) return cached.isAdmin;
+  if (!supabaseAuthEnabled) {
+    throw Object.assign(new Error("Supabase authentication is not configured."), { status: 503 });
+  }
 
   let response;
   try {
-    response = await fetch(
-      `https://discord.com/api/users/@me/guilds/${encodeURIComponent(oauth.guildId)}/member`,
-      {
-        headers: { Authorization: `Bearer ${session.accessToken}` },
-        signal: AbortSignal.timeout(10_000),
-      },
-    );
+    response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000),
+    });
   } catch (error) {
-    throw Object.assign(new Error("Discord role verification is temporarily unavailable."), {
+    throw Object.assign(new Error("Supabase authentication is temporarily unavailable."), {
       status: 503,
       cause: error,
     });
   }
-
-  if (response.status === 404) {
-    adminRoleCache.set(session.sid, { isAdmin: false, checkedAt: now });
-    return false;
+  if (response.status === 401 || response.status === 403) {
+    throw Object.assign(new Error("Your Supabase session is invalid. Sign in again."), { status: 401 });
   }
   if (!response.ok) {
-    throw Object.assign(new Error(`Discord role verification failed (HTTP ${response.status}).`), {
+    throw Object.assign(new Error(`Supabase authentication failed (HTTP ${response.status}).`), {
+      status: 503,
+    });
+  }
+  const user = await response.json();
+  if (!user || typeof user.id !== "string") {
+    throw Object.assign(new Error("Supabase returned an invalid user session."), { status: 401 });
+  }
+  return user;
+}
+
+export function discordUserId(user) {
+  if (!user || typeof user !== "object") return "";
+  const identity = Array.isArray(user.identities)
+    ? user.identities.find((entry) => entry.provider === "discord")
+    : null;
+  const identityDataId = identity?.identity_data?.provider_id || identity?.identity_data?.sub;
+  if (identityDataId || identity?.id) return identityDataId || identity.id;
+  if (user.app_metadata?.provider !== "discord") return "";
+  return user.user_metadata?.provider_id || user.user_metadata?.sub || "";
+}
+
+async function hasAdminRole(user, providerToken) {
+  if (!user || !providerToken || !DISCORD_GUILD_ID || !DISCORD_ADMIN_ROLE_ID) return false;
+
+  const cacheKey = createHash("sha256")
+    .update(user.id)
+    .update("\0")
+    .update(providerToken)
+    .digest("hex");
+  const now = Date.now();
+  for (const [key, entry] of adminRoleCache) {
+    if (entry.checkedAt <= now - ROLE_CHECK_CACHE_MS) adminRoleCache.delete(key);
+  }
+  const cached = adminRoleCache.get(cacheKey);
+  if (cached && cached.checkedAt > now - ROLE_CHECK_CACHE_MS) return cached.isAdmin;
+
+  const expectedDiscordId = discordUserId(user);
+  if (!expectedDiscordId) {
+    adminRoleCache.set(cacheKey, { isAdmin: false, checkedAt: now });
+    return false;
+  }
+
+  async function discordRequest(url) {
+    try {
+      return await fetch(url, {
+        headers: { Authorization: `Bearer ${providerToken}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      throw Object.assign(new Error("Discord role verification is temporarily unavailable."), {
+        status: 503,
+        cause: error,
+      });
+    }
+  }
+
+  const profileResponse = await discordRequest("https://discord.com/api/users/@me");
+  if (profileResponse.status === 401 || profileResponse.status === 403) {
+    adminRoleCache.set(cacheKey, { isAdmin: false, checkedAt: now });
+    return false;
+  }
+  if (!profileResponse.ok) {
+    throw Object.assign(new Error(`Discord identity verification failed (HTTP ${profileResponse.status}).`), {
+      status: 503,
+    });
+  }
+  const profile = await profileResponse.json();
+  if (profile.id !== expectedDiscordId) {
+    adminRoleCache.set(cacheKey, { isAdmin: false, checkedAt: now });
+    return false;
+  }
+
+  const memberResponse = await discordRequest(
+    `https://discord.com/api/users/@me/guilds/${encodeURIComponent(DISCORD_GUILD_ID)}/member`,
+  );
+  if (memberResponse.status === 401 || memberResponse.status === 403 || memberResponse.status === 404) {
+    adminRoleCache.set(cacheKey, { isAdmin: false, checkedAt: now });
+    return false;
+  }
+  if (!memberResponse.ok) {
+    throw Object.assign(new Error(`Discord role verification failed (HTTP ${memberResponse.status}).`), {
       status: 503,
     });
   }
 
-  const member = await response.json();
-  const isAdmin = memberHasAdminRole(member, oauth.adminRoleId);
-  adminRoleCache.set(session.sid, { isAdmin, checkedAt: now });
+  const member = await memberResponse.json();
+  const isAdmin = memberHasAdminRole(member, DISCORD_ADMIN_ROLE_ID);
+  adminRoleCache.set(cacheKey, { isAdmin, checkedAt: now });
   return isAdmin;
-}
-
-function destroySession(request) {
-  const session = readSession(request);
-  if (!session) return;
-  sessions.delete(session.sid);
-  adminRoleCache.delete(session.sid);
-}
-
-function setSessionCookie(response, value, maxAge = SESSION_TTL_SECONDS) {
-  const secure = process.env.NODE_ENV === "production" || oauth.redirectUri.startsWith("https://");
-  response.setHeader(
-    "Set-Cookie",
-    `${COOKIE_NAME}=${value}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`,
-  );
 }
 
 function sendJson(response, status, value) {
@@ -246,7 +258,113 @@ async function readJson(request) {
   }
 }
 
+export function memberFromRow(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    department: row.department,
+    rank: row.rank,
+    rankOrder: row.rank_order,
+    assignment: row.assignment,
+    unitId: row.unit_id,
+    status: row.status,
+    shift: row.shift,
+    certifications: row.certifications || [],
+    joinedAt: row.joined_at,
+    discordId: row.discord_id || "",
+    notes: row.notes || "",
+  };
+}
+
+export function memberToRow(member) {
+  return {
+    id: member.id,
+    name: member.name,
+    department: member.department,
+    rank: member.rank,
+    rank_order: member.rankOrder,
+    assignment: member.assignment,
+    unit_id: member.unitId,
+    status: member.status,
+    shift: member.shift,
+    certifications: member.certifications,
+    joined_at: member.joinedAt,
+    discord_id: member.discordId,
+    notes: member.notes,
+  };
+}
+
+function memberPatchToRow(patch) {
+  const fieldMap = {
+    name: "name",
+    department: "department",
+    rank: "rank",
+    rankOrder: "rank_order",
+    assignment: "assignment",
+    unitId: "unit_id",
+    status: "status",
+    shift: "shift",
+    certifications: "certifications",
+    joinedAt: "joined_at",
+    discordId: "discord_id",
+    notes: "notes",
+  };
+  return Object.fromEntries(
+    Object.entries(patch)
+      .filter(([field]) => field in fieldMap)
+      .map(([field, value]) => [fieldMap[field], value]),
+  );
+}
+
+async function supabaseRosterRequest(method, filters = {}, body) {
+  if (!supabaseDatabaseEnabled) {
+    throw Object.assign(new Error("Supabase database is not configured."), { status: 503 });
+  }
+
+  const url = new URL(`${SUPABASE_URL}/rest/v1/roster_members`);
+  url.searchParams.set("select", "*");
+  for (const [key, value] of Object.entries(filters)) url.searchParams.set(key, value);
+
+  const headers = {
+    apikey: SUPABASE_SERVICE_ROLE_KEY,
+    Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+    Accept: "application/json",
+  };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (method !== "GET") headers.Prefer = "return=representation";
+
+  let response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (error) {
+    throw Object.assign(new Error("Supabase roster storage is temporarily unavailable."), {
+      status: 503,
+      cause: error,
+    });
+  }
+  if (!response.ok) {
+    console.error(`Supabase roster request failed (HTTP ${response.status}).`);
+    throw Object.assign(new Error(`Supabase roster request failed (HTTP ${response.status}).`), {
+      status: 503,
+    });
+  }
+  const text = await response.text();
+  return text ? JSON.parse(text) : [];
+}
+
 async function loadRoster() {
+  if (supabaseDatabaseEnabled) {
+    const rows = await supabaseRosterRequest("GET", { order: "rank_order.asc" });
+    return rows.map(memberFromRow);
+  }
+
   try {
     const data = await readFile(DATA_FILE, "utf8");
     const roster = JSON.parse(data);
@@ -279,6 +397,45 @@ async function changeRoster(mutator) {
   return operation;
 }
 
+async function addRosterMember(member) {
+  if (supabaseDatabaseEnabled) {
+    const rows = await supabaseRosterRequest("POST", {}, memberToRow(member));
+    if (!rows[0]) throw Object.assign(new Error("Supabase did not return the saved responder."), { status: 503 });
+    return memberFromRow(rows[0]);
+  }
+  return changeRoster((roster) => {
+    roster.push(member);
+    return member;
+  });
+}
+
+async function updateRosterMember(id, patch) {
+  if (supabaseDatabaseEnabled) {
+    const rows = await supabaseRosterRequest("PATCH", { id: `eq.${id}` }, memberPatchToRow(patch));
+    return rows[0] ? memberFromRow(rows[0]) : null;
+  }
+  return changeRoster((roster) => {
+    const index = roster.findIndex((member) => member.id === id);
+    if (index < 0) return null;
+    const member = { ...roster[index], ...patch };
+    roster[index] = member;
+    return member;
+  });
+}
+
+async function deleteRosterMember(id) {
+  if (supabaseDatabaseEnabled) {
+    const rows = await supabaseRosterRequest("DELETE", { id: `eq.${id}` });
+    return rows.length > 0;
+  }
+  return changeRoster((roster) => {
+    const index = roster.findIndex((member) => member.id === id);
+    if (index < 0) return null;
+    roster.splice(index, 1);
+    return true;
+  });
+}
+
 function requireSameOrigin(request) {
   const origin = request.headers.origin;
   if (!origin) {
@@ -295,13 +452,14 @@ function requireSameOrigin(request) {
 }
 
 async function requireAdmin(request) {
-  const session = readSession(request);
-  if (!session || !(await hasAdminRole(session))) {
-    throw Object.assign(new Error("Sign in with an authorized Discord account to manage the roster."), {
+  const user = await authenticateUser(request);
+  const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
+  if (!user || !isAdmin) {
+    throw Object.assign(new Error("Sign in with a Discord account that has the configured admin role."), {
       status: 401,
     });
   }
-  return session;
+  return user;
 }
 
 function isValidDate(value) {
@@ -315,8 +473,8 @@ function isValidDate(value) {
 async function handleApi(request, response, url) {
   if (request.method === "GET" && url.pathname === "/api/roster") {
     const roster = await loadRoster();
-    const session = readSession(request);
-    const isAdmin = await hasAdminRole(session);
+    const user = await authenticateUser(request);
+    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
     sendJson(response, 200, {
       members: isAdmin
         ? roster
@@ -332,12 +490,19 @@ async function handleApi(request, response, url) {
   }
 
   if (request.method === "GET" && url.pathname === "/api/me") {
-    const session = readSession(request);
+    const user = await authenticateUser(request);
+    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
     sendJson(response, 200, {
-      authenticated: Boolean(session),
-      isAdmin: await hasAdminRole(session),
-      username: session?.username || "",
-      discordEnabled: oauthEnabled,
+      authenticated: Boolean(user),
+      isAdmin,
+      username: user?.user_metadata?.global_name
+        || user?.user_metadata?.full_name
+        || user?.user_metadata?.name
+        || user?.email
+        || "",
+      discordEnabled: supabaseAuthEnabled,
+      roleCheckEnabled: Boolean(DISCORD_GUILD_ID && DISCORD_ADMIN_ROLE_ID),
+      storageBackend: supabaseDatabaseEnabled ? "supabase" : "local",
     });
     return true;
   }
@@ -350,11 +515,7 @@ async function handleApi(request, response, url) {
     if (member.joinedAt && !isValidDate(member.joinedAt)) {
       throw Object.assign(new Error("joinedAt must be a valid YYYY-MM-DD date."), { status: 400 });
     }
-    await changeRoster((roster) => {
-      roster.push(member);
-      return member;
-    });
-    sendJson(response, 201, member);
+    sendJson(response, 201, await addRosterMember(member));
     return true;
   }
 
@@ -363,12 +524,7 @@ async function handleApi(request, response, url) {
     requireSameOrigin(request);
     await requireAdmin(request);
     if (request.method === "DELETE") {
-      const deleted = await changeRoster((roster) => {
-        const index = roster.findIndex((member) => member.id === match[1]);
-        if (index < 0) return null;
-        roster.splice(index, 1);
-        return true;
-      });
+      const deleted = await deleteRosterMember(match[1]);
       if (!deleted) {
         sendJson(response, 404, { error: "Responder not found." });
         return true;
@@ -378,16 +534,10 @@ async function handleApi(request, response, url) {
     }
 
     const patch = validateMember(await readJson(request), { partial: true });
-    const updated = await changeRoster((roster) => {
-      const index = roster.findIndex((member) => member.id === match[1]);
-      if (index < 0) return null;
-      const member = { ...roster[index], ...patch };
-      if (member.joinedAt && !isValidDate(member.joinedAt)) {
-        throw Object.assign(new Error("joinedAt must be a valid YYYY-MM-DD date."), { status: 400 });
-      }
-      roster[index] = member;
-      return member;
-    });
+    if (patch.joinedAt && !isValidDate(patch.joinedAt)) {
+      throw Object.assign(new Error("joinedAt must be a valid YYYY-MM-DD date."), { status: 400 });
+    }
+    const updated = await updateRosterMember(match[1], patch);
     if (!updated) {
       sendJson(response, 404, { error: "Responder not found." });
       return true;
@@ -398,94 +548,35 @@ async function handleApi(request, response, url) {
   return false;
 }
 
-async function handleAuth(request, response, url) {
-  if (url.pathname === "/auth/discord" && request.method === "GET") {
-    if (!oauthEnabled) {
-      sendText(response, 503, "Discord sign-in is not configured. Set the OAuth environment variables first.");
-      return true;
-    }
-    for (const [pendingState, expiresAt] of pendingOAuthStates) {
-      if (expiresAt < Date.now()) pendingOAuthStates.delete(pendingState);
-    }
-    const state = randomBytes(24).toString("base64url");
-    pendingOAuthStates.set(state, Date.now() + 10 * 60 * 1000);
-    const authorizeUrl = new URL("https://discord.com/oauth2/authorize");
-    authorizeUrl.searchParams.set("client_id", oauth.clientId);
-    authorizeUrl.searchParams.set("redirect_uri", oauth.redirectUri);
-    authorizeUrl.searchParams.set("response_type", "code");
-    const scopes = ["identify"];
-    if (oauth.guildId && oauth.adminRoleId) scopes.push("guilds.members.read");
-    authorizeUrl.searchParams.set("scope", scopes.join(" "));
-    authorizeUrl.searchParams.set("state", state);
-    response.writeHead(302, { Location: authorizeUrl.toString(), "Cache-Control": "no-store" });
-    response.end();
-    return true;
-  }
-
-  if (url.pathname === "/auth/discord/callback" && request.method === "GET") {
-    const state = url.searchParams.get("state");
-    const expiresAt = state && pendingOAuthStates.get(state);
-    pendingOAuthStates.delete(state);
-    if (!oauthEnabled || !state || !expiresAt || expiresAt < Date.now()) {
-      sendText(response, 400, "Discord sign-in could not be verified. Please try again.");
-      return true;
-    }
-    if (url.searchParams.has("error")) {
-      response.writeHead(302, { Location: "/?login=cancelled" });
-      response.end();
-      return true;
-    }
-
-    const code = url.searchParams.get("code");
-    if (!code) {
-      sendText(response, 400, "Discord did not return an authorization code.");
-      return true;
-    }
-    const tokenResponse = await fetch("https://discord.com/api/oauth2/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: oauth.clientId,
-        client_secret: oauth.clientSecret,
-        grant_type: "authorization_code",
-        code,
-        redirect_uri: oauth.redirectUri,
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!tokenResponse.ok) throw new Error("Discord rejected the OAuth code exchange.");
-    const token = await tokenResponse.json();
-    const profileResponse = await fetch("https://discord.com/api/users/@me", {
-      headers: { Authorization: `Bearer ${token.access_token}` },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!profileResponse.ok) throw new Error("Discord profile lookup failed.");
-    const profile = await profileResponse.json();
-    setSessionCookie(response, createSession({
-      id: profile.id,
-      username: profile.global_name || profile.username,
-      accessToken: token.access_token,
-    }));
-    response.writeHead(302, { Location: "/", "Cache-Control": "no-store" });
-    response.end();
-    return true;
-  }
-
-  if (url.pathname === "/auth/logout" && request.method === "POST") {
-    requireSameOrigin(request);
-    destroySession(request);
-    setSessionCookie(response, "", 0);
-    sendJson(response, 200, { ok: true });
-    return true;
-  }
-  return false;
+function sendSupabaseConfig(response) {
+  const config = {
+    url: SUPABASE_URL,
+    anonKey: SUPABASE_ANON_KEY,
+    redirectUrl: PUBLIC_BASE_URL,
+    roleCheckEnabled: Boolean(DISCORD_GUILD_ID && DISCORD_ADMIN_ROLE_ID),
+  };
+  response.writeHead(200, {
+    "Content-Type": "text/javascript; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  response.end(`window.SOULCITY_CONFIG = ${JSON.stringify(config)};`);
 }
 
 async function serveStatic(response, pathname) {
+  if (pathname === "/config.js") {
+    sendSupabaseConfig(response);
+    return;
+  }
+
   const files = {
     "/": ["index.html", "text/html; charset=utf-8"],
     "/styles.css": ["styles.css", "text/css; charset=utf-8"],
     "/app.js": ["app.js", "text/javascript; charset=utf-8"],
+    "/supabase.js": [
+      path.join(ROOT, "node_modules", "@supabase", "supabase-js", "dist", "umd", "supabase.js"),
+      "text/javascript; charset=utf-8",
+    ],
     "/assets/soulcity-logo.png": ["assets/soulcity-logo.png", "image/png"],
   };
   const entry = files[pathname];
@@ -494,7 +585,8 @@ async function serveStatic(response, pathname) {
     return;
   }
   try {
-    const contents = await readFile(path.join(PUBLIC_DIR, entry[0]));
+    const filePath = pathname === "/supabase.js" ? entry[0] : path.join(PUBLIC_DIR, entry[0]);
+    const contents = await readFile(filePath);
     response.writeHead(200, {
       "Content-Type": entry[1],
       "Cache-Control": pathname === "/" ? "no-cache" : "public, max-age=300",
@@ -512,9 +604,10 @@ async function serveStatic(response, pathname) {
 
 export function createAppServer() {
   return createServer(async (request, response) => {
+    const connectSources = ["'self'", supabaseOrigin, "https://discord.com"].filter(Boolean).join(" ");
     response.setHeader(
       "Content-Security-Policy",
-      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+      `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ${connectSources}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`,
     );
     response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     response.setHeader("X-Frame-Options", "DENY");
@@ -523,10 +616,6 @@ export function createAppServer() {
       const url = new URL(request.url, `http://${request.headers.host || "localhost"}`);
       if (url.pathname.startsWith("/api/")) {
         if (!(await handleApi(request, response, url))) sendJson(response, 404, { error: "API route not found." });
-        return;
-      }
-      if (url.pathname.startsWith("/auth/")) {
-        if (!(await handleAuth(request, response, url))) sendText(response, 404, "Not found.");
         return;
       }
       if (request.method !== "GET" && request.method !== "HEAD") {
@@ -552,8 +641,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const server = createAppServer();
   server.listen(PORT, () => {
     console.log(`Soulcity EMS RP roster listening on http://localhost:${PORT}`);
-    if (!oauthEnabled) console.warn("Discord OAuth is not configured; roster admin actions are disabled.");
-    else if (!oauth.guildId || !oauth.adminRoleId) {
+    if (!supabaseAuthEnabled) console.warn("Supabase Auth is not configured; Discord sign-in is disabled.");
+    if (!supabaseDatabaseEnabled) console.warn("Supabase database is not configured; roster data uses local JSON.");
+    if (
+      Boolean(SUPABASE_URL || SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY)
+      && (!supabaseAuthEnabled || !supabaseDatabaseEnabled)
+    ) {
+      console.warn("Supabase settings are incomplete; check URL, anon key, and service-role key.");
+    }
+    if (!DISCORD_GUILD_ID || !DISCORD_ADMIN_ROLE_ID) {
       console.warn("Discord server and admin role IDs are not configured; roster admin actions are disabled.");
     }
   });

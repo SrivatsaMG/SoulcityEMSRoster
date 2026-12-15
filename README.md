@@ -1,41 +1,53 @@
 # Soulcity EMS RP roster
 
-A small, self-hosted Soulcity EMS staff roster with search, filters, responder profiles, Discord OAuth sign-in, and an admin-only roster editor. The starter data is fictional and lives in `data/roster.json`.
+A self-hosted Soulcity EMS roster with search, filters, responder profiles, Discord sign-in through Supabase Auth, and a role-restricted admin editor.
 
-The interface uses Soulcity's public wordmark and #LifeInSoulcity identity with a matching blue, cyan, and green theme.
+The Supabase database stores roster records when configured. Without Supabase database credentials, the app uses the local JSON file at `data/roster.json` for development.
 
 ## Run locally
 
 Requires Node.js 20 or newer. From this folder:
 
 ```powershell
+npm install
 npm start
 ```
 
-Open `http://localhost:3000`. The roster works without Discord OAuth; editing is disabled until OAuth is configured.
+Open `http://localhost:3000`.
 
-## Enable Discord admin access
+The local JSON starter roster is fictional; replace it with approved community records before public use. A newly created Supabase table starts empty.
 
-1. Create a Discord application and OAuth2 client secret in the Discord Developer Portal.
-2. Add the exact redirect URI `http://localhost:3000/auth/discord/callback` to the application's OAuth2 redirect URLs for local development.
-3. Copy `.env.example` to `.env` and set `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_GUILD_ID`, `DISCORD_ADMIN_ROLE_ID`, and a long random `SESSION_SECRET`. The callback URI defaults to `PUBLIC_BASE_URL/auth/discord/callback`.
-4. Enable Developer Mode in Discord and copy the ID of the community server and the role that should manage the roster into `DISCORD_GUILD_ID` and `DISCORD_ADMIN_ROLE_ID`.
-5. Start the server. For production, set `PUBLIC_BASE_URL` to the HTTPS deployment URL, register the resulting callback URI with Discord, and keep `.env` private.
+## Configure Supabase
 
-Keep actual IDs and secrets only in the local `.env` file. `.env.example` contains blank placeholders, and `.env` is excluded by `.gitignore`.
+1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor.
+2. In **Authentication → Providers → Discord**, enable Discord and enter the Discord application's client ID and secret.
+3. Add Supabase's displayed Discord callback URL to the Discord application's OAuth2 redirect URLs.
+4. In **Authentication → URL Configuration**, allow `http://localhost:3000` for local development and add the production site URL when deploying.
+5. Copy `.env.example` to `.env` and set:
+   - `SUPABASE_URL`
+   - `SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+   - `DISCORD_GUILD_ID`
+   - `DISCORD_ADMIN_ROLE_ID`
+6. Restart the server.
 
-Anyone can sign in with Discord, but roster management is available only to members who hold the configured role in the configured server. When role authorization is configured, sign-in requests the `identify` and `guilds.members.read` scopes. Role membership is rechecked against Discord at least once per minute; roster mutations also require a same-origin request.
+The Discord client credentials belong in the Supabase Auth provider settings. The Supabase service-role key must stay server-side; it is never sent to the browser. The anonymous key is public and is used by Supabase Auth in the browser.
+
+Anyone can sign in with Discord. Only users with the configured Discord role in the configured server can edit roster records. When role IDs are configured, the app requests Discord's `identify` and `guilds.members.read` scopes and verifies that the provider token belongs to the authenticated Supabase user. Role checks are cached for at most one minute.
+
+The table has row-level security enabled and no browser-facing policies. All database reads and writes go through the Node server using the service-role key. Keep actual IDs and keys only in the ignored local `.env`; `.env.example` contains blanks.
+
+## Storage
+
+Supabase Storage is not currently needed: the app has no user-uploaded images or documents. The Soulcity logo is a static local asset.
 
 ## API
 
 - `GET /api/roster` — public roster and status totals
-- `GET /api/me` — current sign-in and admin status
-- `POST /api/roster` — add a responder (admin)
-- `PATCH /api/roster/:id` — update a responder (admin)
-- `DELETE /api/roster/:id` — remove a responder (admin)
-- `POST /auth/logout` — clear the sign-in cookie
-
-The roster is stored as JSON at `data/roster.json` by default. Override it with `ROSTER_FILE`.
+- `GET /api/me` — current Supabase sign-in, role, and storage status
+- `POST /api/roster` — add a responder (authorized Discord role)
+- `PATCH /api/roster/:id` — update a responder (authorized Discord role)
+- `DELETE /api/roster/:id` — remove a responder (authorized Discord role)
 
 ## Tests
 

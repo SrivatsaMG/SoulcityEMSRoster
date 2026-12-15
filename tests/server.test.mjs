@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { memberHasAdminRole, validateMember } from "../server.mjs";
+import {
+  discordUserId,
+  memberFromRow,
+  memberHasAdminRole,
+  memberToRow,
+  validateMember,
+} from "../server.mjs";
 
 const validMember = {
   name: "Morgan Hayes",
@@ -40,4 +46,29 @@ test("grants admin access only when the configured role is present", () => {
   assert.equal(memberHasAdminRole({ roles: ["admin"] }, ""), false);
   assert.equal(memberHasAdminRole({ roles: "admin" }, "admin"), false);
   assert.equal(memberHasAdminRole(null, "admin"), false);
+});
+
+test("maps roster fields to and from Supabase column names", () => {
+  const member = {
+    ...validMember,
+    id: "responder-001",
+    discordId: "discord-user",
+    notes: "Internal note",
+  };
+  assert.deepEqual(memberFromRow(memberToRow(member)), member);
+});
+
+test("binds Discord role checks to the Supabase user's Discord identity", () => {
+  assert.equal(
+    discordUserId({ identities: [{ provider: "discord", id: "discord-user" }] }),
+    "discord-user",
+  );
+  assert.equal(
+    discordUserId({
+      app_metadata: { provider: "discord" },
+      user_metadata: { provider_id: "discord-user" },
+    }),
+    "discord-user",
+  );
+  assert.equal(discordUserId({ app_metadata: { provider: "google" }, user_metadata: { sub: "wrong-user" } }), "");
 });

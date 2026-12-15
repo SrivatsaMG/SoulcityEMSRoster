@@ -1,3 +1,21 @@
+const config = window.SOULCITY_CONFIG || {};
+const supabaseClient = config.url && config.anonKey && window.supabase?.createClient
+  ? window.supabase.createClient(config.url, config.anonKey)
+  : null;
+let discordProviderToken = sessionStorage.getItem("soulcity_discord_provider_token") || "";
+
+if (supabaseClient) {
+  supabaseClient.auth.onAuthStateChange((event, session) => {
+    if (session?.provider_token) {
+      discordProviderToken = session.provider_token;
+      sessionStorage.setItem("soulcity_discord_provider_token", discordProviderToken);
+    } else if (event === "SIGNED_OUT") {
+      discordProviderToken = "";
+      sessionStorage.removeItem("soulcity_discord_provider_token");
+    }
+  });
+}
+
 const state = {
   members: [],
   isAdmin: false,
@@ -59,9 +77,23 @@ function escapeHtml(value) {
 }
 
 async function api(url, options = {}) {
+  let authHeaders = {};
+  if (supabaseClient) {
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error) throw new Error(error.message || "Could not read the Supabase session.");
+    if (data.session?.access_token) {
+      authHeaders = { Authorization: `Bearer ${data.session.access_token}` };
+      const providerToken = data.session.provider_token || discordProviderToken;
+      if (providerToken) authHeaders["X-Discord-Provider-Token"] = providerToken;
+    }
+  }
   const response = await fetch(url, {
     ...options,
-    headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers },
+    headers: {
+      ...authHeaders,
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers,
+    },
   });
   const contentType = response.headers.get("content-type") || "";
   const result = contentType.includes("application/json") ? await response.json() : null;
@@ -105,9 +137,11 @@ function renderAuth(user) {
   const logout = document.querySelector("#logout-button");
   const add = document.querySelector("#add-button");
   login.hidden = user.authenticated;
-  login.textContent = user.discordEnabled ? "Sign in with Discord" : "Admin sign-in unavailable";
+  login.textContent = user.discordEnabled ? "Sign in with Discord" : "Discord sign-in unavailable";
   login.disabled = !user.discordEnabled;
-  login.title = user.discordEnabled ? "Sign in with Discord" : "Configure Discord OAuth to enable admin access";
+  login.title = user.discordEnabled
+    ? "Sign in with Discord"
+    : "Configure Supabase Auth and the Discord provider to enable sign-in";
   logout.hidden = !user.authenticated;
   logout.title = user.username ? `Signed in as ${user.username}` : "Sign out";
   add.hidden = !state.isAdmin;
@@ -314,12 +348,23 @@ async function deleteMember() {
   }
 }
 
-document.querySelector("#login-button").addEventListener("click", () => {
-  if (!document.querySelector("#login-button").disabled) window.location.assign("/auth/discord");
+document.querySelector("#login-button").addEventListener("click", async () => {
+  if (!supabaseClient) return;
+  const scopes = config.roleCheckEnabled ? "identify guilds.members.read" : "identify";
+  try {
+    const { error } = await supabaseClient.auth.signInWithOAuth({
+      provider: "discord",
+      options: { scopes, redirectTo: config.redirectUrl || window.location.origin },
+    });
+    if (error) throw new Error(error.message);
+  } catch (error) {
+    showToast(error.message || "Discord sign-in could not be started.", true);
+  }
 });
 document.querySelector("#logout-button").addEventListener("click", async () => {
   try {
-    await api("/auth/logout", { method: "POST" });
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) throw new Error(error.message || "Could not sign out.");
     showToast("Signed out.");
     await loadRoster();
   } catch (error) {
