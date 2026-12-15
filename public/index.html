@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10172b">
+    <meta name="description" content="The Soulcity EMS RP responder roster. Meet the people behind the response. #LifeInSoulcity">
+    <title>Soulcity EMS RP — Responder Roster</title>
+    <link rel="stylesheet" href="/styles.css?v=2">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="https://soulcity.gg/" aria-label="Soulcity community home">
+          <img class="brand-logo" src="/assets/soulcity-logo.png" alt="Soulcity" width="150" height="36">
+          <span class="brand-divider" aria-hidden="true"></span>
+          <span class="brand-copy"><strong>EMS</strong><small>PUBLIC SAFETY</small></span>
+        </a>
+        <nav class="main-nav" aria-label="Main navigation">
+          <a class="nav-link active" href="#roster">Roster</a>
+          <button class="nav-link" type="button" data-doc="protocols">Protocols</button>
+          <button class="nav-link" type="button" data-doc="radio">Radio guide</button>
+          <button class="nav-link" type="button" data-doc="training">Training</button>
+        </nav>
+        <div class="topbar-actions">
+          <span class="system-status" id="system-status"><i></i><span>Roster online</span></span>
+          <button class="button button-outline login-button" id="login-button" type="button">Sign in</button>
+          <button class="button button-outline logout-button" id="logout-button" type="button" hidden>Sign out</button>
+        </div>
+      </header>
+
+      <main>
+        <section class="hero" aria-labelledby="page-title">
+          <div class="hero-copy">
+            <div class="eyebrow hero-eyebrow"><span class="hashtag-pill">#LifeInSoulcity</span><span>SEASON 3 · COMMUNITY RESPONSE</span></div>
+            <h1 id="page-title"><span class="title-city">Soulcity</span> <span>EMS</span><br><span class="hero-title-sub">Responder roster</span></h1>
+            <p class="hero-description">Meet the people behind the response. Explore the responders serving across EMS, Fire &amp; Rescue, and Medical Command in Soulcity.</p>
+            <div class="hero-actions">
+              <a class="button button-discord" href="https://discord.com/invite/soulcitygg" target="_blank" rel="noreferrer">Join Soulcity Discord <span aria-hidden="true">↗</span></a>
+              <a class="button button-hero-outline" href="#roster">Explore the roster <span aria-hidden="true">↓</span></a>
+            </div>
+            <div class="hero-meta">
+              <span class="meta-icon" aria-hidden="true">✳</span>
+              <span>EMS</span><span class="meta-dot">/</span><span>Fire &amp; Rescue</span><span class="meta-dot">/</span><span>Medical Command</span>
+            </div>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+            <div class="hero-cross">✳</div><div class="hero-art-caption">SOULCITY<br>EMS · S3</div>
+            <div class="hero-coordinate">#LIFEINSOULCITY</div>
+          </div>
+        </section>
+
+        <section class="stats-grid" aria-label="Roster overview">
+          <article class="stat-card stat-total">
+            <div class="stat-top"><span class="stat-label">Total responders</span><span class="stat-index">01 / TEAM</span></div>
+            <div class="stat-value" id="stat-total">—</div>
+            <div class="stat-foot"><span class="stat-mark">+</span>Across all departments</div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-top"><span class="stat-label">On active roster</span><span class="status-dot active-dot"></span></div>
+            <div class="stat-value" id="stat-active">—</div>
+            <div class="stat-foot"><span class="stat-mark active-mark">↗</span>Available for duty</div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-top"><span class="stat-label">Reserve</span><span class="status-dot reserve-dot"></span></div>
+            <div class="stat-value" id="stat-reserve">—</div>
+            <div class="stat-foot"><span class="stat-mark reserve-mark">◷</span>On-call personnel</div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-top"><span class="stat-label">On leave</span><span class="status-dot loa-dot"></span></div>
+            <div class="stat-value" id="stat-loa">—</div>
+            <div class="stat-foot"><span class="stat-mark loa-mark">Ⅱ</span>Temporary leave</div>
+          </article>
+        </section>
+
+        <section class="directory-section" id="roster" aria-labelledby="roster-title">
+          <div class="section-heading">
+            <div>
+              <div class="eyebrow"><span class="eyebrow-line"></span> PERSONNEL INDEX</div>
+              <h2 id="roster-title">Meet the team<span class="heading-period">.</span></h2>
+            </div>
+            <div class="section-tools">
+              <span class="member-count" id="member-count" aria-live="polite">Loading roster…</span>
+              <button class="button button-primary add-button" id="add-button" type="button" hidden>＋ Add responder</button>
+            </div>
+          </div>
+
+          <div class="filter-panel">
+            <label class="search-box">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
+              <span class="visually-hidden">Search responders</span>
+              <input id="search-input" type="search" placeholder="Search name, rank, unit ID…" autocomplete="off">
+              <kbd>/</kbd>
+            </label>
+            <div class="filter-selects">
+              <label class="select-wrap"><span class="visually-hidden">Department</span>
+                <select id="department-filter"><option value="">All departments</option></select>
+              </label>
+              <label class="select-wrap"><span class="visually-hidden">Status</span>
+                <select id="status-filter">
+                  <option value="">All statuses</option><option>Active</option><option>Reserve</option><option>LOA</option>
+                </select>
+              </label>
+              <label class="select-wrap"><span class="visually-hidden">Shift</span>
+                <select id="shift-filter">
+                  <option value="">All shifts</option><option>Day</option><option>Night</option><option>Rotating</option>
+                </select>
+              </label>
+              <label class="select-wrap cert-select"><span class="visually-hidden">Certification</span>
+                <select id="cert-filter">
+                  <option value="">All certifications</option>
+                </select>
+              </label>
+              <button class="clear-filters" id="clear-filters" type="button" hidden>Clear filters</button>
+            </div>
+          </div>
+
+          <div class="active-filters" id="active-filters" aria-live="polite"></div>
+          <div class="table-frame">
+            <table class="roster-table">
+              <thead>
+                <tr>
+                  <th scope="col" class="number-cell">#</th>
+                  <th scope="col">Responder</th>
+                  <th scope="col">Department</th>
+                  <th scope="col">Rank</th>
+                  <th scope="col">Assignment</th>
+                  <th scope="col">Unit ID</th>
+                  <th scope="col">Shift</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Qualifications</th>
+                  <th scope="col" class="manage-heading" hidden>Manage</th>
+                </tr>
+              </thead>
+              <tbody id="roster-body">
+                <tr><td class="loading-cell" colspan="10"><span class="loading-spinner"></span> Connecting to roster…</td></tr>
+              </tbody>
+            </table>
+            <div class="empty-state" id="empty-state" hidden>
+              <span class="empty-icon">⌕</span>
+              <h3>No responders found</h3>
+              <p>Try changing your search or clearing one of the filters.</p>
+              <button class="button button-outline" id="empty-clear" type="button">Clear filters</button>
+            </div>
+            <div class="error-state" id="error-state" hidden>
+              <h3>Roster connection interrupted</h3>
+              <p id="error-message">We couldn't load the directory. Check that the server is running and try again.</p>
+              <button class="button button-outline" id="retry-button" type="button">Try again</button>
+            </div>
+          </div>
+          <div class="table-footer">
+            <span><span class="footer-pulse"></span> ROSTER UP TO DATE</span>
+            <span>Click a responder for their profile</span>
+            <span class="footer-code">SCEMS · PERSONNEL SYSTEM</span>
+          </div>
+        </section>
+
+        <section class="join-banner">
+          <div class="join-symbol" aria-hidden="true">+</div>
+          <div><span class="eyebrow">SERVICE STARTS WITH YOU</span><h2>Every story needs a first responder.</h2><p>Interested in joining EMS or Fire &amp; Rescue? Start with the Soulcity community.</p></div>
+          <a class="button button-discord" href="https://discord.com/invite/soulcitygg" target="_blank" rel="noreferrer">Join the community <span aria-hidden="true">↗</span></a>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <a class="brand footer-brand" href="https://soulcity.gg/" aria-label="Soulcity community home">
+          <img class="brand-logo" src="/assets/soulcity-logo.png" alt="Soulcity" width="150" height="36">
+          <span class="brand-divider" aria-hidden="true"></span>
+          <span class="brand-copy"><strong>EMS</strong><small>PUBLIC SAFETY</small></span>
+        </a>
+        <a class="footer-community" href="https://soulcity.gg/">#LifeInSoulcity</a>
+        <span class="footer-code">SOULCITY / EMS / RP</span>
+      </footer>
+    </div>
+
+    <dialog class="detail-dialog" id="detail-dialog" aria-labelledby="detail-name">
+      <div id="detail-content"></div>
+      <button class="dialog-close" type="button" data-close="detail-dialog" aria-label="Close profile">×</button>
+    </dialog>
+
+    <dialog class="detail-dialog doc-dialog" id="doc-dialog" aria-labelledby="doc-title">
+      <div id="doc-content"></div>
+      <button class="dialog-close" type="button" data-close="doc-dialog" aria-label="Close guide">×</button>
+    </dialog>
+
+    <dialog class="editor-dialog" id="member-dialog" aria-labelledby="editor-title">
+      <form id="member-form">
+        <div class="dialog-heading">
+          <div><div class="eyebrow"><span class="eyebrow-line"></span> ROSTER MANAGEMENT</div><h2 id="editor-title">Add responder</h2></div>
+          <button class="dialog-close inline-close" type="button" data-close="member-dialog" aria-label="Close editor">×</button>
+        </div>
+        <input id="member-id" type="hidden">
+        <div class="form-grid">
+          <label class="form-field form-wide">Responder name<input name="name" maxlength="100" required placeholder="e.g. Morgan Hayes"></label>
+          <label class="form-field">Department<select name="department" required><option>EMS</option><option>Fire &amp; Rescue</option><option>Medical Command</option></select></label>
+          <label class="form-field">Rank<input name="rank" maxlength="100" required placeholder="e.g. Paramedic"></label>
+          <label class="form-field">Rank order<input name="rankOrder" type="number" min="1" max="99" required value="7"></label>
+          <label class="form-field">Assignment<input name="assignment" maxlength="100" required placeholder="Field Operations"></label>
+          <label class="form-field">Unit ID<input name="unitId" maxlength="100" required placeholder="MED-31"></label>
+          <label class="form-field">Status<select name="status" required><option>Active</option><option>Reserve</option><option>LOA</option></select></label>
+          <label class="form-field">Shift<select name="shift" required><option>Day</option><option>Night</option><option>Rotating</option></select></label>
+          <label class="form-field">Joined date<input name="joinedAt" type="date" required></label>
+          <label class="form-field form-wide">Certifications<input name="certifications" maxlength="500" placeholder="ALS, BLS, FTO (comma separated)"></label>
+          <label class="form-field form-wide">Discord user ID <span class="optional-label">optional</span><input name="discordId" maxlength="32" placeholder="For staff reference only"></label>
+          <label class="form-field form-wide">Notes <span class="optional-label">optional</span><textarea name="notes" rows="3" maxlength="500" placeholder="Internal notes for authorized admins"></textarea></label>
+        </div>
+        <div class="form-error" id="form-error" role="alert" hidden></div>
+        <div class="dialog-actions">
+          <button class="button button-danger" id="delete-button" type="button" hidden>Remove responder</button>
+          <span class="form-spacer"></span>
+          <button class="button button-outline" type="button" data-close="member-dialog">Cancel</button>
+          <button class="button button-primary" id="save-button" type="submit">Save responder</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

@@ -1,0 +1,369 @@
+const state = {
+  members: [],
+  isAdmin: false,
+  username: "",
+  filters: { query: "", department: "", status: "", shift: "", certification: "" },
+};
+
+const elements = {
+  rosterBody: document.querySelector("#roster-body"),
+  memberCount: document.querySelector("#member-count"),
+  emptyState: document.querySelector("#empty-state"),
+  errorState: document.querySelector("#error-state"),
+  errorMessage: document.querySelector("#error-message"),
+  search: document.querySelector("#search-input"),
+  department: document.querySelector("#department-filter"),
+  status: document.querySelector("#status-filter"),
+  shift: document.querySelector("#shift-filter"),
+  certification: document.querySelector("#cert-filter"),
+  clearFilters: document.querySelector("#clear-filters"),
+  activeFilters: document.querySelector("#active-filters"),
+  memberDialog: document.querySelector("#member-dialog"),
+  memberForm: document.querySelector("#member-form"),
+  detailDialog: document.querySelector("#detail-dialog"),
+  docDialog: document.querySelector("#doc-dialog"),
+  toast: document.querySelector("#toast"),
+};
+
+const docs = {
+  protocols: {
+    kicker: "FIELD REFERENCE / 01",
+    title: "Response protocols",
+    intro: "A quick reference for roleplay response standards. Department leadership maintains the full in-city handbook.",
+    items: ["Acknowledge dispatch and identify your unit before responding.", "Request scene safety and additional resources when the situation calls for it.", "Treat patients with care, communicate clearly, and document the outcome.", "Respect chain of command and coordinate cross-department responses."],
+  },
+  radio: {
+    kicker: "FIELD REFERENCE / 02",
+    title: "Radio guide",
+    intro: "Keep radio traffic concise and useful for everyone sharing the channel.",
+    items: ["State your unit ID before transmitting.", "Use plain language for urgent information; keep non-urgent updates brief.", "Confirm dispatch instructions and advise when you are available again.", "Keep patient details private and share only what the scene requires."],
+  },
+  training: {
+    kicker: "FIELD REFERENCE / 03",
+    title: "Training & qualifications",
+    intro: "Qualifications in this directory show roleplay training assignments, not real-world credentials.",
+    items: ["BLS — Basic Life Support roleplay qualification.", "ALS — Advanced Life Support roleplay qualification.", "FTO — Field Training Officer designation.", "Flight and Fire Rescue — specialist response assignments."],
+  },
+  joining: {
+    kicker: "SOUL CITY ROLEPLAY",
+    title: "Interested in joining?",
+    intro: "Soulcity EMS RP is a community roleplay department. Recruitment and training are coordinated in the community Discord.",
+    items: ["Join the Soulcity RP community Discord.", "Read the current department expectations and community rules.", "Apply through the official recruitment channel when applications are open.", "All names and records shown here are fictional roleplay data."],
+  },
+};
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[character]);
+}
+
+async function api(url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers },
+  });
+  const contentType = response.headers.get("content-type") || "";
+  const result = contentType.includes("application/json") ? await response.json() : null;
+  if (!response.ok) throw new Error(result?.error || `Request failed (${response.status}).`);
+  return result;
+}
+
+async function loadRoster() {
+  elements.errorState.hidden = true;
+  elements.emptyState.hidden = true;
+  document.querySelector("#system-status").classList.remove("offline");
+  document.querySelector("#system-status span").textContent = "Roster online";
+  try {
+    const [roster, user] = await Promise.all([api("/api/roster"), api("/api/me")]);
+    state.members = roster.members;
+    state.isAdmin = user.isAdmin;
+    state.username = user.username;
+    renderSummary(roster.summary);
+    renderAuth(user);
+    populateFilters();
+    renderRoster();
+  } catch (error) {
+    elements.rosterBody.innerHTML = "";
+    elements.errorState.hidden = false;
+    document.querySelector("#system-status").classList.add("offline");
+    document.querySelector("#system-status span").textContent = "Roster offline";
+    elements.errorMessage.textContent = error.message || "We couldn't load the directory. Check that the server is running and try again.";
+    elements.memberCount.textContent = "Roster unavailable";
+  }
+}
+
+function renderSummary(summary) {
+  document.querySelector("#stat-total").textContent = summary.total;
+  document.querySelector("#stat-active").textContent = summary.active;
+  document.querySelector("#stat-reserve").textContent = summary.reserve;
+  document.querySelector("#stat-loa").textContent = summary.loa;
+}
+
+function renderAuth(user) {
+  const login = document.querySelector("#login-button");
+  const logout = document.querySelector("#logout-button");
+  const add = document.querySelector("#add-button");
+  login.hidden = user.authenticated;
+  login.textContent = user.discordEnabled ? "Sign in with Discord" : "Admin sign-in unavailable";
+  login.disabled = !user.discordEnabled;
+  login.title = user.discordEnabled ? "Sign in with Discord" : "Configure Discord OAuth to enable admin access";
+  logout.hidden = !user.authenticated;
+  logout.title = user.username ? `Signed in as ${user.username}` : "Sign out";
+  add.hidden = !state.isAdmin;
+  document.querySelector(".manage-heading").hidden = !state.isAdmin;
+}
+
+function populateFilters() {
+  const selectedDepartment = elements.department.value;
+  const selectedCertification = elements.certification.value;
+  const departments = [...new Set(state.members.map((member) => member.department))].sort();
+  const certifications = [...new Set(state.members.flatMap((member) => member.certifications || []))].sort();
+  elements.department.innerHTML = '<option value="">All departments</option>' +
+    departments.map((department) => `<option value="${escapeHtml(department)}">${escapeHtml(department)}</option>`).join("");
+  elements.certification.innerHTML = '<option value="">All certifications</option>' +
+    certifications.map((certification) => `<option value="${escapeHtml(certification)}">${escapeHtml(certification)}</option>`).join("");
+  elements.department.value = departments.includes(selectedDepartment) ? selectedDepartment : "";
+  elements.certification.value = certifications.includes(selectedCertification) ? selectedCertification : "";
+  state.filters.department = elements.department.value;
+  state.filters.certification = elements.certification.value;
+}
+
+function filteredMembers() {
+  const query = state.filters.query.trim().toLocaleLowerCase();
+  return state.members.filter((member) => {
+    const haystack = [
+      member.name, member.department, member.rank, member.assignment, member.unitId, member.shift,
+      ...(member.certifications || []),
+    ].join(" ").toLocaleLowerCase();
+    return (!query || haystack.includes(query))
+      && (!state.filters.department || member.department === state.filters.department)
+      && (!state.filters.status || member.status === state.filters.status)
+      && (!state.filters.shift || member.shift === state.filters.shift)
+      && (!state.filters.certification || (member.certifications || []).includes(state.filters.certification));
+  }).sort((a, b) => a.department.localeCompare(b.department) || a.rankOrder - b.rankOrder || a.name.localeCompare(b.name));
+}
+
+function initials(name) {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase();
+}
+
+function departmentClass(department) {
+  if (department === "Fire & Rescue") return "fire";
+  if (department === "Medical Command") return "command";
+  return "";
+}
+
+function renderMemberRow(member, index) {
+  const certifications = (member.certifications || []).map((certification, certIndex) =>
+    `<span class="cert-chip${certIndex === 0 ? " primary-cert" : ""}">${escapeHtml(certification)}</span>`).join("");
+  const statusClass = member.status === "Active" ? "status-active" : member.status === "Reserve" ? "status-reserve" : "status-loa";
+  return `<tr class="member-row" data-id="${escapeHtml(member.id)}" tabindex="0" aria-label="View ${escapeHtml(member.name)} profile">
+    <td class="number-cell">${String(index + 1).padStart(2, "0")}</td>
+    <td><span class="responder-name"><span class="avatar">${escapeHtml(initials(member.name))}</span>${escapeHtml(member.name)}</span></td>
+    <td><span class="department-pill ${departmentClass(member.department)}">${escapeHtml(member.department)}</span></td>
+    <td class="rank-cell">${escapeHtml(member.rank)}</td>
+    <td>${escapeHtml(member.assignment)}</td>
+    <td class="unit-cell">${escapeHtml(member.unitId)}</td>
+    <td class="shift-cell">${escapeHtml(member.shift)}</td>
+    <td><span class="status-pill ${statusClass}">${escapeHtml(member.status)}</span></td>
+    <td><span class="cert-list">${certifications || '<span class="cert-chip">—</span>'}</span></td>
+    ${state.isAdmin ? `<td><button class="button button-outline manage-button" type="button" data-action="edit" data-id="${escapeHtml(member.id)}">Edit</button></td>` : ""}
+  </tr>`;
+}
+
+function renderRoster() {
+  const members = filteredMembers();
+  const activeFilters = Object.entries(state.filters).filter(([, value]) => value);
+  elements.clearFilters.hidden = activeFilters.length === 0;
+  elements.activeFilters.innerHTML = activeFilters.map(([key, value]) => `<span class="filter-tag">${escapeHtml(key === "query" ? `Search: ${value}` : value)}</span>`).join("");
+  elements.memberCount.textContent = `${members.length} ${members.length === 1 ? "responder" : "responders"} shown`;
+
+  if (!members.length) {
+    elements.rosterBody.innerHTML = "";
+    elements.emptyState.hidden = false;
+    return;
+  }
+  elements.emptyState.hidden = true;
+
+  const groups = [];
+  for (const member of members) {
+    const label = `${member.department} / ${member.rank}`;
+    let group = groups[groups.length - 1];
+    if (!group || group.label !== label) {
+      group = { label, members: [] };
+      groups.push(group);
+    }
+    group.members.push(member);
+  }
+  let index = 0;
+  elements.rosterBody.innerHTML = groups.map((group) => {
+    const heading = `<tr class="group-row"><td colspan="${state.isAdmin ? 10 : 9}">${escapeHtml(group.label)}<span class="group-count">${group.members.length} ${group.members.length === 1 ? "MEMBER" : "MEMBERS"}</span></td></tr>`;
+    const rows = group.members.map((member) => renderMemberRow(member, index++)).join("");
+    return heading + rows;
+  }).join("");
+}
+
+function clearFilters() {
+  state.filters = { query: "", department: "", status: "", shift: "", certification: "" };
+  elements.search.value = "";
+  elements.department.value = "";
+  elements.status.value = "";
+  elements.shift.value = "";
+  elements.certification.value = "";
+  renderRoster();
+}
+
+function setFilter(key, value) {
+  state.filters[key] = value;
+  renderRoster();
+}
+
+function showProfile(member) {
+  const fields = [
+    ["Department", member.department], ["Rank", member.rank], ["Assignment", member.assignment],
+    ["Unit ID", member.unitId], ["Shift", member.shift],
+    ["Joined", member.joinedAt ? new Date(`${member.joinedAt}T00:00:00`).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "—"],
+    ["Qualifications", (member.certifications || []).join(" · ") || "None listed"],
+  ];
+  const statusClass = member.status === "Active" ? "status-active" : member.status === "Reserve" ? "status-reserve" : "status-loa";
+  document.querySelector("#detail-content").innerHTML = `
+    <div class="profile-head"><span class="profile-avatar">${escapeHtml(initials(member.name))}</span><div><h2 id="detail-name">${escapeHtml(member.name)}</h2><p>${escapeHtml(member.rank)} · ${escapeHtml(member.department)}</p><span class="status-pill ${statusClass} profile-status">${escapeHtml(member.status)}</span></div></div>
+    <div class="profile-grid">${fields.map(([label, value]) => `<div class="profile-field"><span class="profile-label">${escapeHtml(label)}</span><span class="profile-value">${escapeHtml(value)}</span></div>`).join("")}
+      ${member.notes ? `<div class="profile-field wide"><span class="profile-label">Notes</span><span class="profile-value profile-notes">${escapeHtml(member.notes)}</span></div>` : ""}
+    </div>`;
+  elements.detailDialog.showModal();
+}
+
+function showDoc(key) {
+  const doc = docs[key];
+  if (!doc) return;
+  document.querySelector("#doc-content").innerHTML = `<span class="doc-kicker">${escapeHtml(doc.kicker)}</span><h2 id="doc-title">${escapeHtml(doc.title)}</h2><p>${escapeHtml(doc.intro)}</p><ul class="doc-list">${doc.items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`;
+  elements.docDialog.showModal();
+}
+
+function openEditor(member) {
+  if (!state.isAdmin) return;
+  const form = elements.memberForm;
+  form.reset();
+  document.querySelector("#member-id").value = member?.id || "";
+  document.querySelector("#editor-title").textContent = member ? "Edit responder" : "Add responder";
+  document.querySelector("#save-button").textContent = member ? "Save changes" : "Save responder";
+  document.querySelector("#delete-button").hidden = !member;
+  document.querySelector("#form-error").hidden = true;
+  form.elements.name.value = member?.name || "";
+  form.elements.department.value = member?.department || "EMS";
+  form.elements.rank.value = member?.rank || "";
+  form.elements.rankOrder.value = member?.rankOrder || 7;
+  form.elements.assignment.value = member?.assignment || "";
+  form.elements.unitId.value = member?.unitId || "";
+  form.elements.status.value = member?.status || "Active";
+  form.elements.shift.value = member?.shift || "Day";
+  form.elements.joinedAt.value = member?.joinedAt || new Date().toISOString().slice(0, 10);
+  form.elements.certifications.value = (member?.certifications || []).join(", ");
+  form.elements.discordId.value = member?.discordId || "";
+  form.elements.notes.value = member?.notes || "";
+  elements.memberDialog.showModal();
+}
+
+function showToast(message, isError = false) {
+  elements.toast.textContent = message;
+  elements.toast.classList.toggle("error-toast", isError);
+  elements.toast.classList.add("visible");
+  window.clearTimeout(showToast.timeout);
+  showToast.timeout = window.setTimeout(() => elements.toast.classList.remove("visible"), 3200);
+}
+
+async function saveMember(event) {
+  event.preventDefault();
+  const form = elements.memberForm;
+  const id = document.querySelector("#member-id").value;
+  const formData = new FormData(form);
+  const member = Object.fromEntries(formData.entries());
+  member.rankOrder = Number(member.rankOrder);
+  member.certifications = member.certifications.split(",").map((item) => item.trim()).filter(Boolean);
+  const errorBox = document.querySelector("#form-error");
+  errorBox.hidden = true;
+  try {
+    await api(id ? `/api/roster/${encodeURIComponent(id)}` : "/api/roster", {
+      method: id ? "PATCH" : "POST",
+      body: JSON.stringify(member),
+    });
+    elements.memberDialog.close();
+    showToast(id ? "Responder details updated." : "Responder added to the roster.");
+    await loadRoster();
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+  }
+}
+
+async function deleteMember() {
+  const id = document.querySelector("#member-id").value;
+  const member = state.members.find((entry) => entry.id === id);
+  if (!member || !window.confirm(`Remove ${member.name} from the roster? This cannot be undone.`)) return;
+  try {
+    await api(`/api/roster/${encodeURIComponent(id)}`, { method: "DELETE" });
+    elements.memberDialog.close();
+    showToast("Responder removed from the roster.");
+    await loadRoster();
+  } catch (error) {
+    const errorBox = document.querySelector("#form-error");
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+  }
+}
+
+document.querySelector("#login-button").addEventListener("click", () => {
+  if (!document.querySelector("#login-button").disabled) window.location.assign("/auth/discord");
+});
+document.querySelector("#logout-button").addEventListener("click", async () => {
+  try {
+    await api("/auth/logout", { method: "POST" });
+    showToast("Signed out.");
+    await loadRoster();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+});
+document.querySelector("#add-button").addEventListener("click", () => openEditor());
+document.querySelector("#retry-button").addEventListener("click", loadRoster);
+document.querySelector("#clear-filters").addEventListener("click", clearFilters);
+document.querySelector("#empty-clear").addEventListener("click", clearFilters);
+elements.search.addEventListener("input", (event) => setFilter("query", event.target.value));
+elements.department.addEventListener("change", (event) => setFilter("department", event.target.value));
+elements.status.addEventListener("change", (event) => setFilter("status", event.target.value));
+elements.shift.addEventListener("change", (event) => setFilter("shift", event.target.value));
+elements.certification.addEventListener("change", (event) => setFilter("certification", event.target.value));
+elements.memberForm.addEventListener("submit", saveMember);
+document.querySelector("#delete-button").addEventListener("click", deleteMember);
+document.querySelectorAll("[data-close]").forEach((button) => {
+  button.addEventListener("click", () => document.querySelector(`#${button.dataset.close}`).close());
+});
+document.querySelectorAll("[data-doc]").forEach((button) => {
+  button.addEventListener("click", () => showDoc(button.dataset.doc));
+});
+document.querySelector("#roster-body").addEventListener("click", (event) => {
+  const editButton = event.target.closest("[data-action='edit']");
+  if (editButton) {
+    event.stopPropagation();
+    openEditor(state.members.find((member) => member.id === editButton.dataset.id));
+    return;
+  }
+  const row = event.target.closest(".member-row");
+  if (row) showProfile(state.members.find((member) => member.id === row.dataset.id));
+});
+document.querySelector("#roster-body").addEventListener("keydown", (event) => {
+  if ((event.key === "Enter" || event.key === " ") && event.target.matches(".member-row")) {
+    event.preventDefault();
+    showProfile(state.members.find((member) => member.id === event.target.dataset.id));
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
+    event.preventDefault();
+    elements.search.focus();
+  }
+});
+
+loadRoster();
