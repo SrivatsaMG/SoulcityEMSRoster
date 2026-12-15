@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  createAppServer,
   discordUserId,
   memberFromRow,
   memberHasAdminRole,
@@ -71,4 +72,18 @@ test("binds Discord role checks to the Supabase user's Discord identity", () => 
     "discord-user",
   );
   assert.equal(discordUserId({ app_metadata: { provider: "google" }, user_metadata: { sub: "wrong-user" } }), "");
+});
+
+test("serves runtime Supabase configuration through the serverless API route", async (t) => {
+  const server = createAppServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  }));
+
+  const address = server.address();
+  const response = await fetch(`http://127.0.0.1:${address.port}/api/config`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /text\/javascript/);
+  assert.match(await response.text(), /^window\.SOULCITY_CONFIG = \{.*\};$/);
 });

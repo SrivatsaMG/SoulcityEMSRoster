@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "node scripts/build.mjs",
     "start": "node server.mjs",
     "dev": "node --watch server.mjs",
     "test": "node --test"

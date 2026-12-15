@@ -17,6 +17,16 @@ Open `http://localhost:3000`.
 
 The local JSON starter roster is fictional; replace it with approved community records before public use. A newly created Supabase table starts empty.
 
+## Deploy to Vercel
+
+1. Import the GitHub repository into Vercel. The included [`vercel.json`](./vercel.json) builds the Supabase browser SDK into `public/` and routes API requests to a Node.js serverless function.
+2. In **Project Settings → Environment Variables**, add `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DISCORD_GUILD_ID`, and `DISCORD_ADMIN_ROLE_ID`. Use the same values as the local `.env`; keep the service-role key private.
+3. Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor if you have not already created the roster table.
+4. Add your production Vercel domain to Supabase **Authentication → URL Configuration → Redirect URLs**. Set `PUBLIC_BASE_URL` in Vercel only if you need to override the production domain Vercel detects.
+5. Redeploy after setting the environment variables.
+
+Vercel's filesystem is not persistent, so roster reads and edits require the Supabase database configuration above. Without it, the API returns a configuration error instead of attempting to save changes to temporary serverless storage.
+
 ## Configure Supabase
 
 1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor.

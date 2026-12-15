@@ -22,7 +22,7 @@ try {
 const PUBLIC_DIR = path.join(ROOT, "public");
 const DATA_FILE = path.resolve(ROOT, process.env.ROSTER_FILE || "data/roster.json");
 const PORT = Number(process.env.PORT || 3000);
-const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
+const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
 const MAX_BODY_BYTES = 64 * 1024;
 const ROLE_CHECK_CACHE_MS = 60 * 1000;
 const VALID_STATUSES = new Set(["Active", "Reserve", "LOA"]);
@@ -244,6 +244,25 @@ function sendText(response, status, text) {
 }
 
 async function readJson(request) {
+  if (request.body !== undefined) {
+    const body = request.body;
+    const serialized = typeof body === "string" || Buffer.isBuffer(body)
+      ? body.toString()
+      : JSON.stringify(body);
+    if (Buffer.byteLength(serialized) > MAX_BODY_BYTES) {
+      throw Object.assign(new Error("Request body is too large."), { status: 413 });
+    }
+    if (typeof body === "string" || Buffer.isBuffer(body)) {
+      try {
+        return JSON.parse(serialized);
+      } catch {
+        throw Object.assign(new Error("Request body must be valid JSON."), { status: 400 });
+      }
+    }
+    if (body && typeof body === "object") return body;
+    throw Object.assign(new Error("Request body must be valid JSON."), { status: 400 });
+  }
+
   let size = 0;
   const chunks = [];
   for await (const chunk of request) {
@@ -364,6 +383,11 @@ async function loadRoster() {
     const rows = await supabaseRosterRequest("GET", { order: "rank_order.asc" });
     return rows.map(memberFromRow);
   }
+  if (process.env.VERCEL) {
+    throw Object.assign(new Error("Supabase database credentials are required for Vercel deployments."), {
+      status: 503,
+    });
+  }
 
   try {
     const data = await readFile(DATA_FILE, "utf8");
@@ -471,6 +495,11 @@ function isValidDate(value) {
 }
 
 async function handleApi(request, response, url) {
+  if (request.method === "GET" && url.pathname === "/api/config") {
+    sendSupabaseConfig(response);
+    return true;
+  }
+
   if (request.method === "GET" && url.pathname === "/api/roster") {
     const roster = await loadRoster();
     const user = await authenticateUser(request);
@@ -548,11 +577,22 @@ async function handleApi(request, response, url) {
   return false;
 }
 
+function getPublicBaseUrl() {
+  if (PUBLIC_BASE_URL) return PUBLIC_BASE_URL;
+  if (process.env.VERCEL) {
+    const host = process.env.VERCEL_ENV === "production"
+      ? process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL
+      : process.env.VERCEL_URL;
+    if (host) return `https://${host.replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
+  }
+  return `http://localhost:${PORT}`;
+}
+
 function sendSupabaseConfig(response) {
   const config = {
     url: SUPABASE_URL,
     anonKey: SUPABASE_ANON_KEY,
-    redirectUrl: PUBLIC_BASE_URL,
+    redirectUrl: getPublicBaseUrl(),
     roleCheckEnabled: Boolean(DISCORD_GUILD_ID && DISCORD_ADMIN_ROLE_ID),
   };
   response.writeHead(200, {
@@ -573,10 +613,7 @@ async function serveStatic(response, pathname) {
     "/": ["index.html", "text/html; charset=utf-8"],
     "/styles.css": ["styles.css", "text/css; charset=utf-8"],
     "/app.js": ["app.js", "text/javascript; charset=utf-8"],
-    "/supabase.js": [
-      path.join(ROOT, "node_modules", "@supabase", "supabase-js", "dist", "umd", "supabase.js"),
-      "text/javascript; charset=utf-8",
-    ],
+    "/supabase.js": ["supabase.js", "text/javascript; charset=utf-8"],
     "/assets/soulcity-logo.png": ["assets/soulcity-logo.png", "image/png"],
   };
   const entry = files[pathname];
@@ -585,8 +622,15 @@ async function serveStatic(response, pathname) {
     return;
   }
   try {
-    const filePath = pathname === "/supabase.js" ? entry[0] : path.join(PUBLIC_DIR, entry[0]);
-    const contents = await readFile(filePath);
+    let contents;
+    try {
+      contents = await readFile(path.join(PUBLIC_DIR, entry[0]));
+    } catch (error) {
+      if (pathname !== "/supabase.js" || error.code !== "ENOENT") throw error;
+      contents = await readFile(
+        path.join(ROOT, "node_modules", "@supabase", "supabase-js", "dist", "umd", "supabase.js"),
+      );
+    }
     response.writeHead(200, {
       "Content-Type": entry[1],
       "Cache-Control": pathname === "/" ? "no-cache" : "public, max-age=300",
@@ -602,39 +646,41 @@ async function serveStatic(response, pathname) {
   }
 }
 
-export function createAppServer() {
-  return createServer(async (request, response) => {
-    const connectSources = ["'self'", supabaseOrigin, "https://discord.com"].filter(Boolean).join(" ");
-    response.setHeader(
-      "Content-Security-Policy",
-      `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ${connectSources}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`,
-    );
-    response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-    response.setHeader("X-Frame-Options", "DENY");
-    response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-    try {
-      const url = new URL(request.url, `http://${request.headers.host || "localhost"}`);
-      if (url.pathname.startsWith("/api/")) {
-        if (!(await handleApi(request, response, url))) sendJson(response, 404, { error: "API route not found." });
-        return;
-      }
-      if (request.method !== "GET" && request.method !== "HEAD") {
-        sendText(response, 405, "Method not allowed.");
-        return;
-      }
-      await serveStatic(response, url.pathname);
-    } catch (error) {
-      const status = error.status || 500;
-      if (status === 500) console.error("Request failed:", error);
-      if (response.headersSent) {
-        response.destroy();
-        return;
-      }
-      sendJson(response, status, {
-        error: status === 500 ? "The server could not complete the request." : error.message,
-      });
+export async function handleRequest(request, response) {
+  const connectSources = ["'self'", supabaseOrigin, "https://discord.com"].filter(Boolean).join(" ");
+  response.setHeader(
+    "Content-Security-Policy",
+    `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ${connectSources}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`,
+  );
+  response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  response.setHeader("X-Frame-Options", "DENY");
+  response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  try {
+    const url = new URL(request.url, `http://${request.headers.host || "localhost"}`);
+    if (url.pathname.startsWith("/api/")) {
+      if (!(await handleApi(request, response, url))) sendJson(response, 404, { error: "API route not found." });
+      return;
     }
-  });
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      sendText(response, 405, "Method not allowed.");
+      return;
+    }
+    await serveStatic(response, url.pathname);
+  } catch (error) {
+    const status = error.status || 500;
+    if (status === 500) console.error("Request failed:", error);
+    if (response.headersSent) {
+      response.destroy();
+      return;
+    }
+    sendJson(response, status, {
+      error: status === 500 ? "The server could not complete the request." : error.message,
+    });
+  }
+}
+
+export function createAppServer() {
+  return createServer(handleRequest);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
