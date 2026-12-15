@@ -107,12 +107,14 @@ async function loadRoster() {
   document.querySelector("#system-status").classList.remove("offline");
   document.querySelector("#system-status span").textContent = "Roster online";
   try {
-    const [roster, user] = await Promise.all([api("/api/roster"), api("/api/me")]);
-    state.members = roster.members;
+    const user = await api("/api/me");
     state.isAdmin = user.isAdmin;
     state.username = user.username;
-    renderSummary(roster.summary);
     renderAuth(user);
+
+    const roster = await api("/api/roster");
+    state.members = roster.members;
+    renderSummary(roster.summary);
     populateFilters();
     renderRoster();
   } catch (error) {
@@ -136,12 +138,15 @@ function renderAuth(user) {
   const login = document.querySelector("#login-button");
   const logout = document.querySelector("#logout-button");
   const add = document.querySelector("#add-button");
+  const canSignIn = user.discordEnabled && Boolean(supabaseClient);
   login.hidden = user.authenticated;
-  login.textContent = user.discordEnabled ? "Sign in with Discord" : "Discord sign-in unavailable";
-  login.disabled = !user.discordEnabled;
-  login.title = user.discordEnabled
+  login.textContent = canSignIn ? "Sign in with Discord" : "Discord sign-in unavailable";
+  login.disabled = !canSignIn;
+  login.title = canSignIn
     ? "Sign in with Discord"
-    : "Configure Supabase Auth and the Discord provider to enable sign-in";
+    : user.discordEnabled
+      ? "The Supabase browser SDK did not load. Check the /supabase.js deployment asset."
+      : "Set SUPABASE_URL and SUPABASE_ANON_KEY in Vercel and enable the Discord provider in Supabase Auth.";
   logout.hidden = !user.authenticated;
   logout.title = user.username ? `Signed in as ${user.username}` : "Sign out";
   add.hidden = !state.isAdmin;
@@ -349,7 +354,10 @@ async function deleteMember() {
 }
 
 document.querySelector("#login-button").addEventListener("click", async () => {
-  if (!supabaseClient) return;
+  if (!supabaseClient) {
+    showToast("Discord sign-in is not configured for this deployment.", true);
+    return;
+  }
   const scopes = config.roleCheckEnabled ? "identify guilds.members.read" : "identify";
   try {
     const { error } = await supabaseClient.auth.signInWithOAuth({
