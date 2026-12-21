@@ -216,6 +216,7 @@ function renderAuth(user) {
   const add = document.querySelector("#add-button");
   const importButton = document.querySelector("#import-button");
   const columnButton = document.querySelector("#column-button");
+  const repairButton = document.querySelector("#repair-layout-button");
   const canSignIn = user.discordEnabled && Boolean(supabaseClient);
   if (login) {
     login.hidden = user.authenticated;
@@ -240,6 +241,7 @@ function renderAuth(user) {
   if (add) add.hidden = !state.isAdmin;
   if (importButton) importButton.hidden = !state.permissions.includes("edit_roster") && !state.isSuperAdmin;
   if (columnButton) columnButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");
+  if (repairButton) repairButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");
   const manageHeading = document.querySelector(".manage-heading");
   if (manageHeading) manageHeading.hidden = !state.isAdmin;
 }
@@ -428,6 +430,37 @@ async function saveRankGroupOrder(rankGroupOrder) {
     });
     state.rankGroupOrder = rankGroupOrder;
     showToast("Rank group order saved.");
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+async function repairRosterLayout() {
+  if (!window.confirm("Repair the roster layout? This resets rank groups and row order to the current hierarchy.")) return;
+  const memberIds = state.members.map((member) => member.id);
+  const rankNames = [...new Set(state.members.map((member) => member.rank).filter(Boolean))].sort((a, b) => {
+    const aMember = state.members.find((member) => member.rank === a);
+    const bMember = state.members.find((member) => member.rank === b);
+    return (aMember?.rankOrder || 99) - (bMember?.rankOrder || 99) || a.localeCompare(b);
+  });
+  const cleanRowOrder = [...new Set([...(state.rowOrder || []).filter((id) => memberIds.includes(id)), ...memberIds])];
+  const cleanRankGroupOrder = [...new Set([...(state.rankGroupOrder || []).filter((rank) => rankNames.includes(rank)), ...rankNames])];
+
+  try {
+    await api("/api/roster-layout", {
+      method: "PUT",
+      body: JSON.stringify({
+        columnOrder: state.columnOrder,
+        hiddenColumns: state.hiddenColumns,
+        rowOrder: cleanRowOrder,
+        rankGroupOrder: cleanRankGroupOrder,
+        repair: true,
+      }),
+    });
+    state.rowOrder = cleanRowOrder;
+    state.rankGroupOrder = cleanRankGroupOrder;
+    renderRoster();
+    showToast("Roster layout repaired.");
   } catch (error) {
     showToast(error.message, true);
   }
@@ -673,6 +706,8 @@ const addButton = document.querySelector("#add-button");
 if (addButton) addButton.addEventListener("click", () => openEditor());
 const columnButton = document.querySelector("#column-button");
 if (columnButton) columnButton.addEventListener("click", openColumnEditor);
+const repairLayoutButton = document.querySelector("#repair-layout-button");
+if (repairLayoutButton) repairLayoutButton.addEventListener("click", repairRosterLayout);
 const importButton = document.querySelector("#import-button");
 if (importButton) importButton.addEventListener("click", () => {
   const form = document.querySelector("#import-form");

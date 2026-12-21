@@ -158,6 +158,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .section-tools { display: flex; align-items: center; gap: 15px; }
 .member-count { color: var(--muted); font: 400 10px var(--mono); white-space: nowrap; }
 .add-button { white-space: nowrap; }
+.repair-button { white-space: nowrap; }
 .filter-panel { padding: 13px; border: 1px solid var(--line); border-radius: 6px 6px 0 0; background: #10182b; }
 .search-box { display: flex; height: 39px; align-items: center; gap: 10px; padding: 0 11px; border: 1px solid rgba(151, 174, 231, .16); border-radius: 4px; background: #0b1120; }
 .search-box svg { width: 15px; height: 15px; flex: 0 0 auto; fill: none; stroke: #8da099; stroke-width: 1.7; }

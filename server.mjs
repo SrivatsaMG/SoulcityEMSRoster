@@ -1188,11 +1188,24 @@ async function handleApi(request, response, url) {
     if (layout.rankGroupOrder !== undefined && (!Array.isArray(layout.rankGroupOrder) || layout.rankGroupOrder.some((rank) => typeof rank !== "string"))) {
       throw Object.assign(new Error("Invalid rank group order."), { status: 400 });
     }
+    let rowOrder = Array.isArray(layout.rowOrder) ? [...new Set(layout.rowOrder)] : [];
+    let rankGroupOrder = Array.isArray(layout.rankGroupOrder) ? [...new Set(layout.rankGroupOrder)] : [];
+    if (layout.repair === true) {
+      const roster = await loadRoster();
+      const memberIds = roster.map((member) => member.id);
+      const rankNames = [...new Set(roster.map((member) => member.rank).filter(Boolean))].sort((a, b) => {
+        const aMember = roster.find((member) => member.rank === a);
+        const bMember = roster.find((member) => member.rank === b);
+        return (aMember?.rankOrder || 99) - (bMember?.rankOrder || 99) || a.localeCompare(b);
+      });
+      rowOrder = [...new Set([...rowOrder.filter((id) => memberIds.includes(id)), ...memberIds])];
+      rankGroupOrder = [...new Set([...rankGroupOrder.filter((rank) => rankNames.includes(rank)), ...rankNames])];
+    }
     await saveRosterLayout({
       columnOrder: [...new Set(layout.columnOrder)],
       hiddenColumns: [...new Set(layout.hiddenColumns)],
-      rowOrder: Array.isArray(layout.rowOrder) ? [...new Set(layout.rowOrder)] : [],
-      rankGroupOrder: Array.isArray(layout.rankGroupOrder) ? [...new Set(layout.rankGroupOrder)] : [],
+      rowOrder,
+      rankGroupOrder,
     });
     sendJson(response, 200, { ok: true });
     return true;
