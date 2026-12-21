@@ -77,6 +77,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .effective-permissions { display: flex; min-width: 180px; flex-wrap: wrap; gap: 4px; }
 .effective-permissions span { padding: 4px 6px; border: 1px solid rgba(69,184,255,.2); border-radius: 999px; background: rgba(69,184,255,.07); color: #b5dfff; font-size: 9px; white-space: nowrap; }
 .no-effective-permissions { color: var(--dim); font-size: 10px; }
+.access-audit-section { padding: 20px 18px; border-top: 1px solid var(--line); }
+.access-audit-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.access-audit-heading h2 { margin: 0; font: 700 18px var(--display); }
+.access-audit-heading p { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
+.access-audit-list { display: grid; gap: 8px; margin-top: 14px; }
+.access-audit-entry { display: grid; grid-template-columns: 1fr 1fr minmax(140px, 1fr); gap: 12px; align-items: start; padding: 10px; border: 1px solid var(--line); border-radius: 7px; background: #0b1120; }
+.access-audit-entry > div { display: grid; gap: 4px; }
+.access-audit-entry span { color: var(--muted); font-size: 10px; }
+.access-audit-entry details { color: var(--muted); font-size: 10px; }
+.access-audit-entry pre { max-width: 100%; overflow: auto; color: var(--ink); font-size: 9px; white-space: pre-wrap; }
 .column-button { white-space: nowrap; }
 .column-help { color: var(--muted); font-size: 11px; }
 .column-list { display: grid; gap: 7px; margin: 14px 0; }

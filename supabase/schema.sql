@@ -106,3 +106,22 @@ grant all on public.loa_requests to service_role;
 
 create index if not exists loa_requests_status_created_idx
   on public.loa_requests (status, created_at desc);
+
+create table if not exists public.access_audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  actor_discord_id text not null,
+  actor_name text not null default '',
+  action text not null,
+  target_type text not null,
+  target_id text not null,
+  target_name text not null default '',
+  before_state jsonb,
+  after_state jsonb,
+  created_at timestamptz not null default now()
+);
+
+alter table public.access_audit_logs enable row level security;
+revoke all on public.access_audit_logs from anon, authenticated;
+grant all on public.access_audit_logs to service_role;
+create index if not exists access_audit_logs_created_at_idx
+  on public.access_audit_logs (created_at desc);

@@ -72,6 +72,18 @@ async function loadUsers() {
   `).join("");
 }
 
+async function loadAccessAudit() {
+  const result = await api("/api/access-audit");
+  const list = document.querySelector("#access-audit-list");
+  list.innerHTML = result.entries?.length ? result.entries.map((entry) => `
+    <article class="access-audit-entry">
+      <div><strong>${escapeHtml(entry.action)}</strong><span>${escapeHtml(entry.target_type)} · ${escapeHtml(entry.target_name || entry.target_id)}</span></div>
+      <div><strong>${escapeHtml(entry.actor_name || entry.actor_discord_id)}</strong><span>${escapeHtml(entry.actor_discord_id)} · ${escapeHtml(new Date(entry.created_at).toLocaleString())}</span></div>
+      <details><summary>Before / after</summary><pre>${escapeHtml(JSON.stringify({ before: entry.before_state, after: entry.after_state }, null, 2))}</pre></details>
+    </article>
+  `).join("") : '<p class="access-empty">No access changes have been logged yet.</p>';
+}
+
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -257,6 +269,11 @@ document.querySelector("#access-signout").addEventListener("click", async () => 
   window.location.href = "/";
 });
 
+document.querySelector("#refresh-access-audit").addEventListener("click", async () => {
+  try { await loadAccessAudit(); }
+  catch (error) { toast(error.message, true); }
+});
+
 async function initialize() {
   try {
     const me = await api("/api/me");
@@ -268,6 +285,7 @@ async function initialize() {
     document.querySelector("#access-signout").hidden = false;
     await loadRoles();
     await loadUsers();
+    await loadAccessAudit();
   } catch (error) {
     toast(error.message, true);
   }

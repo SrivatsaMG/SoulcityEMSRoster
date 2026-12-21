@@ -571,6 +571,50 @@ async function supabaseRoleRequest(method, filters = {}, body) {
   return text ? JSON.parse(text) : [];
 }
 
+async function writeAccessAudit(user, event) {
+  if (!supabaseDatabaseEnabled) {
+    throw Object.assign(new Error("Supabase is required to store access audit logs."), { status: 503 });
+  }
+  const url = new URL(`${SUPABASE_URL}/rest/v1/access_audit_logs`);
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify({
+      actor_discord_id: discordUserId(user),
+      actor_name: user.user_metadata?.global_name || user.user_metadata?.name || user.user_metadata?.full_name || "Discord user",
+      action: event.action,
+      target_type: event.targetType,
+      target_id: event.targetId,
+      target_name: event.targetName || "",
+      before_state: event.beforeState ?? null,
+      after_state: event.afterState ?? null,
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error("Access changed but audit logging failed. Do not repeat the change; contact an administrator."), { status: 503 });
+  }
+}
+
+async function loadAccessAudit() {
+  if (!supabaseDatabaseEnabled) throw Object.assign(new Error("Supabase database is not configured for access audit logs."), { status: 503 });
+  const url = new URL(`${SUPABASE_URL}/rest/v1/access_audit_logs`);
+  url.searchParams.set("select", "*");
+  url.searchParams.set("order", "created_at.desc");
+  url.searchParams.set("limit", "200");
+  const response = await fetch(url, {
+    headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw Object.assign(new Error(`Access audit request failed (HTTP ${response.status}).`), { status: 503 });
+  return response.json();
+}
+
 async function loadRoles() {
   const rows = await supabaseRoleRequest("GET");
   return rows.map((row) => ({
@@ -1390,7 +1434,7 @@ async function handleApi(request, response, url) {
   }
 
   if (url.pathname === "/api/access-roles" && ["GET", "POST"].includes(request.method)) {
-    await requireAccessManager(request);
+    const actor = await requireAccessManager(request);
     if (request.method === "GET") {
       sendJson(response, 200, { roles: await loadRoles() });
       return true;
@@ -1409,25 +1453,46 @@ async function handleApi(request, response, url) {
     const id = payload.id && /^[a-zA-Z0-9_-]{1,100}$/.test(payload.id)
       ? payload.id
       : randomUUID();
+    const before = payload.id ? (await loadRoles()).find((role) => role.id === id) || null : null;
     const rows = await supabaseRoleRequest("POST", { on_conflict: "id" }, {
       id,
       name,
       permissions,
     });
-    sendJson(response, payload.id ? 200 : 201, rows[0] ? { id: rows[0].id, name: rows[0].name, permissions: rows[0].permissions || {} } : { id, name, permissions });
+    const savedRole = rows[0] ? { id: rows[0].id, name: rows[0].name, permissions: rows[0].permissions || {} } : { id, name, permissions };
+    await writeAccessAudit(actor, {
+      action: before ? "role.updated" : "role.created",
+      targetType: "role",
+      targetId: id,
+      targetName: name,
+      beforeState: before,
+      afterState: savedRole,
+    });
+    sendJson(response, payload.id ? 200 : 201, savedRole);
     return true;
   }
 
   const roleMatch = url.pathname.match(/^\/api\/access-roles\/([a-zA-Z0-9_-]+)$/);
   if (roleMatch && request.method === "DELETE") {
-    await requireAccessManager(request);
+    const actor = await requireAccessManager(request);
+    const roleBefore = (await loadRoles()).find((role) => role.id === roleMatch[1]) || null;
     const entries = await loadAccessEntries();
+    const affectedUsers = [];
     for (const entry of entries) {
       if (!entry.roleIds.includes(roleMatch[1])) continue;
+      affectedUsers.push(entry.discordId);
       const updatedEntry = { ...entry, roleIds: entry.roleIds.filter((id) => id !== roleMatch[1]) };
       await supabaseAccessRequest("POST", { on_conflict: "discord_id" }, accessEntryToRow(updatedEntry));
     }
     await supabaseRoleRequest("DELETE", { id: `eq.${roleMatch[1]}` });
+    await writeAccessAudit(actor, {
+      action: "role.deleted",
+      targetType: "role",
+      targetId: roleMatch[1],
+      targetName: roleBefore?.name || roleMatch[1],
+      beforeState: { role: roleBefore, affectedUsers },
+      afterState: null,
+    });
     sendJson(response, 200, { ok: true });
     return true;
   }
@@ -1580,10 +1645,17 @@ async function handleApi(request, response, url) {
     return true;
   }
 
+  if (url.pathname === "/api/access-audit" && request.method === "GET") {
+    await requireAccessManager(request);
+    sendJson(response, 200, { entries: await loadAccessAudit() });
+    return true;
+  }
+
   const accessMatch = url.pathname.match(/^\/api\/access\/([0-9]+)$/);
   if (accessMatch && request.method === "PUT") {
-    await requireAccessManager(request);
+    const actor = await requireAccessManager(request);
     const discordId = accessMatch[1];
+    const before = (await loadAccessEntries()).find((entry) => entry.discordId === discordId) || null;
     const payload = await readJson(request);
     if (typeof payload.displayName !== "string" || payload.displayName.length > 100) {
       throw Object.assign(new Error("displayName must be a string of at most 100 characters."), { status: 400 });
@@ -1611,17 +1683,34 @@ async function handleApi(request, response, url) {
     } else {
       throw Object.assign(new Error("Supabase database is required to save access permissions."), { status: 503 });
     }
+    await writeAccessAudit(actor, {
+      action: before ? "user.access_updated" : "user.access_granted",
+      targetType: "user",
+      targetId: discordId,
+      targetName: entry.displayName || discordId,
+      beforeState: before,
+      afterState: entry,
+    });
     sendJson(response, 200, entry);
     return true;
   }
 
   if (accessMatch && request.method === "DELETE") {
-    await requireAccessManager(request);
+    const actor = await requireAccessManager(request);
+    const before = (await loadAccessEntries()).find((entry) => entry.discordId === accessMatch[1]) || null;
     if (supabaseDatabaseEnabled) {
       await supabaseAccessRequest("DELETE", { discord_id: `eq.${accessMatch[1]}` });
     } else {
       throw Object.assign(new Error("Supabase database is required to remove access permissions."), { status: 503 });
     }
+    await writeAccessAudit(actor, {
+      action: "user.access_removed",
+      targetType: "user",
+      targetId: accessMatch[1],
+      targetName: before?.displayName || accessMatch[1],
+      beforeState: before,
+      afterState: null,
+    });
     sendJson(response, 200, { ok: true });
     return true;
   }
