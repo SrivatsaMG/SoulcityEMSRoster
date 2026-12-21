@@ -88,6 +88,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .rank-group-controls { display: inline-flex; gap: 4px; margin-left: 10px; }
 .rank-arrow { width: 25px; height: 25px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-soft); color: var(--ink); cursor: pointer; font-size: 8px; }
 .rank-arrow:hover { border-color: var(--brand-blue); }
+.preference-dialog { width: min(760px, calc(100% - 30px)); }
+.preference-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 14px; }
+.preference-grid h3 { margin: 0 0 8px; font-size: 12px; }
+.preference-list { display: grid; gap: 7px; margin-bottom: 9px; }
+.preference-item { display: grid; grid-template-columns: 28px 1fr 34px 34px; gap: 7px; align-items: center; padding: 7px; border: 1px solid var(--line); border-radius: 6px; }
+.preference-item.status-item { grid-template-columns: 28px 1fr 34px 34px; }
+.preference-item input { width: 100%; min-width: 0; height: 34px; border: 1px solid var(--line); border-radius: 5px; background: #0b1120; color: var(--ink); padding: 0 8px; }
+.preference-item input[type="color"] { padding: 3px; }
 .access-card { margin-top: 18px; border: 1px solid var(--line); border-radius: 14px; background: rgba(16,24,45,.88); overflow: hidden; }
 .access-form { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto; gap: 12px; align-items: end; padding: 18px; border-bottom: 1px solid var(--line); }
 .access-form label { display: grid; gap: 7px; color: var(--muted); font-size: 11px; }

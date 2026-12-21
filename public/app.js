@@ -40,6 +40,8 @@ const state = {
   hiddenColumns: [],
   rowOrder: [],
   rankGroupOrder: [],
+  ranks: [],
+  statuses: [],
   username: "",
   filters: { query: "", department: "", status: "", shift: "", certification: "" },
 };
@@ -187,6 +189,15 @@ async function loadRoster() {
       state.rankGroupOrder = [];
     }
 
+    try {
+      const preferences = await api("/api/preferences");
+      state.ranks = preferences.ranks || [];
+      state.statuses = preferences.statuses || [];
+    } catch {
+      state.ranks = [];
+      state.statuses = [];
+    }
+
     const roster = await api("/api/roster");
     state.members = roster.members;
     renderSummary(roster.summary);
@@ -217,6 +228,7 @@ function renderAuth(user) {
   const importButton = document.querySelector("#import-button");
   const columnButton = document.querySelector("#column-button");
   const repairButton = document.querySelector("#repair-layout-button");
+  const preferenceButton = document.querySelector("#preference-button");
   const canSignIn = user.discordEnabled && Boolean(supabaseClient);
   if (login) {
     login.hidden = user.authenticated;
@@ -242,6 +254,7 @@ function renderAuth(user) {
   if (importButton) importButton.hidden = !state.permissions.includes("edit_roster") && !state.isSuperAdmin;
   if (columnButton) columnButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");
   if (repairButton) repairButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");
+  if (preferenceButton) preferenceButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");
   const manageHeading = document.querySelector(".manage-heading");
   if (manageHeading) manageHeading.hidden = !state.isAdmin;
 }
@@ -599,11 +612,32 @@ function showDoc(key) {
   elements.docDialog.showModal();
 }
 
+function populateMemberPreferences() {
+  const rankSelect = document.querySelector("#member-form [name='rank']");
+  const statusSelect = document.querySelector("#member-form [name='status']");
+  if (rankSelect) {
+    const current = rankSelect.value;
+    rankSelect.innerHTML = state.ranks
+      .sort((a, b) => Number(a.order) - Number(b.order))
+      .map((rank) => `<option value="${escapeHtml(rank.name)}">${escapeHtml(rank.name)}</option>`)
+      .join("");
+    if ([...rankSelect.options].some((option) => option.value === current)) rankSelect.value = current;
+  }
+  if (statusSelect) {
+    const current = statusSelect.value;
+    statusSelect.innerHTML = state.statuses
+      .map((status) => `<option value="${escapeHtml(status.name)}">${escapeHtml(status.name)}</option>`)
+      .join("");
+    if ([...statusSelect.options].some((option) => option.value === current)) statusSelect.value = current;
+  }
+}
+
 function openEditor(member) {
   if (!state.isAdmin) return;
   const form = elements.memberForm;
   if (!form) return;
   form.reset();
+  populateMemberPreferences();
   document.querySelector("#member-id").value = member?.id || "";
   document.querySelector("#editor-title").textContent = member ? "Edit responder" : "Add responder";
   document.querySelector("#save-button").textContent = member ? "Save changes" : "Save responder";
@@ -639,8 +673,9 @@ async function saveMember(event) {
   const id = document.querySelector("#member-id").value;
   const formData = new FormData(form);
   const member = Object.fromEntries(formData.entries());
-  member.rank = normalizeRank(member.rank);
-  member.rankOrder = rankHierarchy[member.rank];
+  const rankPreference = state.ranks.find((rank) => rank.name === member.rank);
+  member.rank = member.rank || "Paramedic";
+  member.rankOrder = rankPreference ? Number(rankPreference.order) : rankHierarchy[normalizeRank(member.rank)] || 10;
   member.certifications = member.certifications.split(",").map((item) => item.trim()).filter(Boolean);
   const errorBox = document.querySelector("#form-error");
   errorBox.hidden = true;
@@ -782,6 +817,79 @@ if (columnForm) columnForm.addEventListener("submit", async (event) => {
 });
 const resetColumnsButton = document.querySelector("#reset-columns");
 if (resetColumnsButton) resetColumnsButton.addEventListener("click", () => openColumnEditorWithDefault());
+
+function preferenceDialogItem(type, item, index) {
+  if (type === "rank") {
+    return `<div class="preference-item" data-preference-type="rank">
+      <span>${index + 1}</span>
+      <input type="text" value="${escapeHtml(item.name)}" maxlength="100" aria-label="Rank name">
+      <input type="number" min="1" max="99" value="${Number(item.order) || index + 1}" aria-label="Rank order">
+      <button type="button" class="column-arrow" data-remove-preference aria-label="Remove rank">×</button>
+    </div>`;
+  }
+  return `<div class="preference-item status-item" data-preference-type="status">
+    <input type="color" value="${escapeHtml(item.color || "#ffffff")}" aria-label="Status color">
+    <input type="text" value="${escapeHtml(item.name)}" maxlength="100" aria-label="Status name">
+    <input type="color" value="${escapeHtml(item.textColor || "#111111")}" aria-label="Status text color">
+    <button type="button" class="column-arrow" data-remove-preference aria-label="Remove status">×</button>
+  </div>`;
+}
+
+function openPreferenceDialog() {
+  const rankList = document.querySelector("#rank-preference-list");
+  const statusList = document.querySelector("#status-preference-list");
+  if (!rankList || !statusList) return;
+  rankList.innerHTML = state.ranks.map((item, index) => preferenceDialogItem("rank", item, index)).join("");
+  statusList.innerHTML = state.statuses.map((item, index) => preferenceDialogItem("status", item, index)).join("");
+  document.querySelector("#preference-dialog")?.showModal();
+}
+
+const preferenceButton = document.querySelector("#preference-button");
+if (preferenceButton) preferenceButton.addEventListener("click", openPreferenceDialog);
+
+const addRankPreference = document.querySelector("#add-rank-preference");
+if (addRankPreference) addRankPreference.addEventListener("click", () => {
+  const list = document.querySelector("#rank-preference-list");
+  const index = list.querySelectorAll(".preference-item").length;
+  list.insertAdjacentHTML("beforeend", preferenceDialogItem("rank", { name: "", order: index + 1 }, index));
+});
+
+const addStatusPreference = document.querySelector("#add-status-preference");
+if (addStatusPreference) addStatusPreference.addEventListener("click", () => {
+  const list = document.querySelector("#status-preference-list");
+  list.insertAdjacentHTML("beforeend", preferenceDialogItem("status", { name: "", color: "#ffffff", textColor: "#111111" }, 0));
+});
+
+document.querySelector("#preference-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const ranks = [...document.querySelectorAll("#rank-preference-list .preference-item")].map((item, index) => ({
+    name: item.querySelectorAll("input")[0].value.trim(),
+    order: Number(item.querySelectorAll("input")[1].value) || index + 1,
+  })).filter((item) => item.name);
+  const statuses = [...document.querySelectorAll("#status-preference-list .preference-item")].map((item) => ({
+    name: item.querySelectorAll("input")[1].value.trim(),
+    color: item.querySelectorAll("input")[0].value,
+    textColor: item.querySelectorAll("input")[2].value,
+  })).filter((item) => item.name);
+  try {
+    await api("/api/preferences", {
+      method: "PUT",
+      body: JSON.stringify({ ranks, statuses }),
+    });
+    state.ranks = ranks;
+    state.statuses = statuses;
+    document.querySelector("#preference-dialog")?.close();
+    populateMemberPreferences();
+    showToast("Ranks and statuses saved.");
+  } catch (error) {
+    showToast(error.message, true);
+  }
+});
+
+document.addEventListener("click", (event) => {
+  const removeButton = event.target.closest("[data-remove-preference]");
+  if (removeButton) removeButton.closest(".preference-item")?.remove();
+});
 
 function openColumnEditorWithDefault() {
   state.columnOrder = ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"];

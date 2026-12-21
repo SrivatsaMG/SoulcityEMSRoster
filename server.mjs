@@ -25,7 +25,7 @@ const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 const ROLE_CHECK_CACHE_MS = 60 * 1000;
-const VALID_STATUSES = new Set(["Active", "Reserve", "LOA"]);
+const VALID_STATUSES = new Set(["Active", "Suspended", "LOA", "Inactive", "Vacant", "Spc. Course", "Reserve"]);
 const VALID_DEPARTMENTS = new Set(["EMS", "Medical Command"]);
 const RANK_HIERARCHY = Object.freeze({
   "Director": 1,
@@ -101,11 +101,11 @@ export function validateMember(input, { partial = false } = {}) {
     throw new Error("department must be EMS or Medical Command.");
   }
 
-  if (result.rank && !Object.hasOwn(RANK_HIERARCHY, result.rank)) {
-    throw new Error("rank must be a valid approved hierarchy rank.");
-  }
+  if (result.rank && result.rank.length > 100) throw new Error("rank must be at most 100 characters.");
   if (result.rank) {
-    result.rankOrder = RANK_HIERARCHY[result.rank];
+    result.rankOrder = Object.hasOwn(RANK_HIERARCHY, result.rank)
+      ? RANK_HIERARCHY[result.rank]
+      : (Number.isInteger(result.rankOrder) ? result.rankOrder : 20);
   }
 
   if (input.discordId !== undefined || !partial) {
@@ -604,6 +604,44 @@ async function saveRosterLayout(layout) {
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) throw Object.assign(new Error(`Roster layout save failed (HTTP ${response.status}).`), { status: 503 });
+}
+
+async function loadSitePreference(key, fallback) {
+  if (!supabaseDatabaseEnabled) return fallback;
+  const url = new URL(`${SUPABASE_URL}/rest/v1/site_preferences`);
+  url.searchParams.set("select", "value");
+  url.searchParams.set("key", `eq.${key}`);
+  const response = await fetch(url, {
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      Accept: "application/json",
+    },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw Object.assign(new Error(`Preference request failed (HTTP ${response.status}).`), { status: 503 });
+  const rows = await response.json();
+  return rows[0]?.value ?? fallback;
+}
+
+async function saveSitePreference(key, value) {
+  if (!supabaseDatabaseEnabled) {
+    throw Object.assign(new Error("Supabase database is required to store preferences."), { status: 503 });
+  }
+  const url = new URL(`${SUPABASE_URL}/rest/v1/site_preferences`);
+  url.searchParams.set("on_conflict", "key");
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: "resolution=merge-duplicates,return=representation",
+    },
+    body: JSON.stringify({ key, value }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw Object.assign(new Error(`Preference save failed (HTTP ${response.status}).`), { status: 503 });
 }
 
 async function loadAccessEntries() {
@@ -1126,6 +1164,39 @@ function isValidDate(value) {
 async function handleApi(request, response, url) {
   if (request.method === "GET" && url.pathname === "/api/config") {
     sendSupabaseConfig(response);
+    return true;
+  }
+
+  if (url.pathname === "/api/preferences" && ["GET", "PUT"].includes(request.method)) {
+    if (request.method === "GET") {
+      const ranks = await loadSitePreference("roster_ranks", [
+        { name: "Director", order: 1 }, { name: "Assistant Director", order: 2 },
+        { name: "Operations Lead", order: 3 }, { name: "Lieutenant", order: 4 },
+        { name: "Senior Doctor", order: 5 }, { name: "Doctor", order: 6 },
+        { name: "Attending", order: 7 }, { name: "Senior Paramedic", order: 8 },
+        { name: "Lead Paramedic", order: 9 }, { name: "Paramedic", order: 10 },
+        { name: "Resident", order: 11 }, { name: "EMT", order: 12 },
+      ]);
+      const statuses = await loadSitePreference("roster_statuses", [
+        { name: "Active", color: "#ffffff", textColor: "#0b0e1c" },
+        { name: "Suspended", color: "#962318", textColor: "#ffffff" },
+        { name: "LOA", color: "#111111", textColor: "#ffffff" },
+        { name: "Inactive", color: "#ead6df", textColor: "#111111" },
+        { name: "Vacant", color: "#ffffff", textColor: "#111111" },
+        { name: "Spc. Course", color: "#d8f4e4", textColor: "#111111" },
+      ]);
+      sendJson(response, 200, { ranks, statuses });
+      return true;
+    }
+    requireSameOrigin(request);
+    await requirePermission(request, "manage_roster_layout");
+    const payload = await readJson(request);
+    if (!Array.isArray(payload.ranks) || !Array.isArray(payload.statuses)) {
+      throw Object.assign(new Error("Ranks and statuses must be arrays."), { status: 400 });
+    }
+    await saveSitePreference("roster_ranks", payload.ranks);
+    await saveSitePreference("roster_statuses", payload.statuses);
+    sendJson(response, 200, { ok: true });
     return true;
   }
 

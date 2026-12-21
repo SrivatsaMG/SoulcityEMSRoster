@@ -88,6 +88,7 @@
             <div class="section-tools">
               <span class="member-count" id="member-count" aria-live="polite">Loading roster…</span>
               <button class="button button-outline column-button" id="column-button" type="button" hidden>Columns</button>
+              <button class="button button-outline preference-button" id="preference-button" type="button" hidden>Ranks & statuses</button>
               <button class="button button-outline repair-button" id="repair-layout-button" type="button" hidden>Repair layout</button>
               <button class="button button-outline import-button" id="import-button" type="button" hidden>Import Excel / CSV</button>
               <button class="button button-primary add-button" id="add-button" type="button" hidden>＋ Add responder</button>
@@ -178,6 +179,32 @@
       <button class="dialog-close" type="button" data-close="detail-dialog" aria-label="Close profile">×</button>
     </dialog>
 
+    <dialog class="editor-dialog preference-dialog" id="preference-dialog" aria-labelledby="preference-title">
+      <form id="preference-form">
+        <div class="dialog-heading">
+          <div><div class="eyebrow"><span class="eyebrow-line"></span> ROSTER SETTINGS</div><h2 id="preference-title">Ranks & statuses</h2></div>
+          <button class="dialog-close inline-close" type="button" data-close="preference-dialog" aria-label="Close settings">×</button>
+        </div>
+        <div class="preference-grid">
+          <section>
+            <h3>Ranks</h3>
+            <div id="rank-preference-list" class="preference-list"></div>
+            <button class="button button-outline" id="add-rank-preference" type="button">＋ Add rank</button>
+          </section>
+          <section>
+            <h3>Statuses</h3>
+            <div id="status-preference-list" class="preference-list"></div>
+            <button class="button button-outline" id="add-status-preference" type="button">＋ Add status</button>
+          </section>
+        </div>
+        <div class="dialog-actions">
+          <span class="form-spacer"></span>
+          <button class="button button-outline" type="button" data-close="preference-dialog">Cancel</button>
+          <button class="button button-primary" type="submit">Save settings</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog class="editor-dialog" id="column-dialog" aria-labelledby="column-title">
       <form id="column-form">
         <div class="dialog-heading">
@@ -237,25 +264,12 @@
           <label class="form-field form-wide">Responder name<input name="name" maxlength="100" required placeholder="e.g. Morgan Hayes"></label>
           <label class="form-field">Department<select name="department" required><option>EMS</option><option>Medical Command</option></select></label>
           <label class="form-field">Rank
-            <select name="rank" required>
-              <option value="Director">Director</option>
-              <option value="Assistant Director">Assistant Director</option>
-              <option value="Operations Lead">Operations Lead</option>
-              <option value="Lieutenant">Lieutenant</option>
-              <option value="Senior Doctor">Senior Doctor</option>
-              <option value="Doctor">Doctor</option>
-              <option value="Attending">Attending</option>
-              <option value="Senior Paramedic">Senior Paramedic</option>
-              <option value="Lead Paramedic">Lead Paramedic</option>
-              <option value="Paramedic">Paramedic</option>
-              <option value="Resident">Resident</option>
-              <option value="EMT">EMT</option>
-            </select>
+            <select name="rank" required></select>
           </label>
           <label class="form-field">Rank order<input name="rankOrder" type="number" min="1" max="12" required value="10" readonly></label>
           <label class="form-field">Assignment<input name="assignment" maxlength="100" required placeholder="Field Operations"></label>
           <label class="form-field">Unit ID<input name="unitId" maxlength="100" required placeholder="MED-31"></label>
-          <label class="form-field">Status<select name="status" required><option>Active</option><option>Reserve</option><option>LOA</option></select></label>
+          <label class="form-field">Status<select name="status" required></select></label>
           <label class="form-field">Shift<select name="shift" required><option>Day</option><option>Night</option><option>Rotating</option></select></label>
           <label class="form-field">Joined date<input name="joinedAt" type="date" required></label>
           <label class="form-field form-wide">Certifications<input name="certifications" maxlength="500" placeholder="ALS, BLS, FTO (comma separated)"></label>

@@ -6,7 +6,7 @@ create table if not exists public.roster_members (
   rank_order integer not null check (rank_order between 1 and 99),
   assignment text not null,
   unit_id text not null,
-  status text not null check (status in ('Active', 'Reserve', 'LOA')),
+  status text not null,
   shift text not null,
   certifications text[] not null default '{}',
   joined_at date not null,
