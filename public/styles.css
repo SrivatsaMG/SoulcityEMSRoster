@@ -196,6 +196,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .loa-history { display: grid; gap: 10px; padding: 18px; }
 .loa-request-card { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #0b1120; }
 .loa-request-card p, .loa-request-card small { margin: 0; color: var(--muted); }
+.request-review-list { display: grid; gap: 12px; margin-top: 20px; }
+.request-review-card { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: rgba(16,24,45,.88); }
+.request-review-heading { display: flex; justify-content: space-between; gap: 12px; }
+.request-review-heading h2 { margin: 4px 0; }
+.request-kind { color: var(--brand-blue); font: 500 9px var(--mono); letter-spacing: .08em; }
+.request-status { align-self: start; color: var(--amber); text-transform: uppercase; }
+.request-review-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); font-size: 11px; }
+.request-review-card p { margin: 0; white-space: pre-wrap; }
+.request-note-label { display: grid; gap: 6px; color: var(--muted); font-size: 11px; }
+.request-note-label textarea { min-height: 70px; border: 1px solid var(--line); border-radius: 6px; background: #0b1120; color: var(--ink); padding: 8px; }
+.request-review-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.request-empty { padding: 20px; }
 .filter-panel { padding: 13px; border: 1px solid var(--line); border-radius: 6px 6px 0 0; background: #10182b; }
 .search-box { display: flex; height: 39px; align-items: center; gap: 10px; padding: 0 11px; border: 1px solid rgba(151, 174, 231, .16); border-radius: 4px; background: #0b1120; }
 .search-box svg { width: 15px; height: 15px; flex: 0 0 auto; fill: none; stroke: #8da099; stroke-width: 1.7; }

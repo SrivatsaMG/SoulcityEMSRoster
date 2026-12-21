@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Staff Requests - Soulcity EMS</title>
+    <link rel="stylesheet" href="/styles.css?v=11">
+    <script src="/supabase.js" defer></script>
+    <script src="/config.js" defer></script>
+    <script src="/requests.js?v=1" defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Roster home">
+          <img class="brand-logo" src="/assets/soulcity-logo.png" alt="Soulcity" width="150" height="36">
+          <span class="brand-divider" aria-hidden="true"></span>
+          <span class="brand-copy"><strong>EMS</strong><small>PUBLIC SAFETY</small></span>
+        </a>
+        <nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/">Roster</a><span class="nav-link active">Staff requests</span></nav>
+        <span id="requests-account" class="account-name"></span>
+      </header>
+      <main class="access-page">
+        <div class="eyebrow"><span class="eyebrow-line"></span> STAFF MANAGEMENT</div>
+        <h1>LOA and resignation requests</h1>
+        <p>Review requests submitted by authenticated roster members.</p>
+        <div id="requests-list" class="request-review-list" aria-live="polite">Loading requests…</div>
+      </main>
+    </div>
+    <div class="toast" id="requests-toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

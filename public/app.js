@@ -175,6 +175,8 @@ async function loadRoster() {
     state.canDeleteRoster = state.isSuperAdmin || state.permissions.includes("delete_roster");
     const accessPageButton = document.querySelector("#access-page-button");
     if (accessPageButton) accessPageButton.hidden = !user.isSuperAdmin;
+    const requestsPageButton = document.querySelector("#requests-page-button");
+    if (requestsPageButton) requestsPageButton.hidden = !user.isSuperAdmin && !state.permissions.includes("manage_staff_roles");
     state.username = user.username;
     renderAuth(user);
 

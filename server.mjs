@@ -1300,7 +1300,8 @@ async function handleApi(request, response, url) {
       rank: rosterMember?.rank || "Not found on roster",
       department: rosterMember?.department || "",
     };
-    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
+    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request))
+      || await hasPermission(user, "manage_staff_roles", getDiscordProviderToken(request));
     const superAdmin = isSuperAdmin(user);
     if (isAdmin || superAdmin) {
       const rows = await supabaseLoaRequest("GET", { order: "created_at.desc" });
@@ -1316,7 +1317,8 @@ async function handleApi(request, response, url) {
   if (loaMatch && request.method === "PATCH") {
     const user = await authenticateUser(request);
     if (!user) throw Object.assign(new Error("Sign in with Discord to process LOA requests."), { status: 401 });
-    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
+    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request))
+      || await hasPermission(user, "manage_staff_roles", getDiscordProviderToken(request));
     if (!isAdmin && !isSuperAdmin(user)) {
       throw Object.assign(new Error("Only roster administrators can approve or reject LOA requests."), { status: 403 });
     }
@@ -1728,6 +1730,8 @@ async function serveStatic(response, pathname) {
     "/": ["index.html", "text/html; charset=utf-8"],
     "/loa.html": ["loa.html", "text/html; charset=utf-8"],
     "/loa.js": ["loa.js", "text/javascript; charset=utf-8"],
+    "/requests.html": ["requests.html", "text/html; charset=utf-8"],
+    "/requests.js": ["requests.js", "text/javascript; charset=utf-8"],
     "/access.html": ["access.html", "text/html; charset=utf-8"],
     "/access.js": ["access.js", "text/javascript; charset=utf-8"],
     "/styles.css": ["styles.css", "text/css; charset=utf-8"],
