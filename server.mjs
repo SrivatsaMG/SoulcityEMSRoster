@@ -440,20 +440,31 @@ async function supabaseRosterRequest(method, filters = {}, body) {
       cause: error,
     });
   }
+  const responseText = await response.text();
   if (!response.ok) {
-    console.error(`Supabase roster request failed (HTTP ${response.status}).`);
+    let backendMessage = "";
+    try {
+      const backendError = JSON.parse(responseText);
+      backendMessage = [backendError.message, backendError.details, backendError.hint].filter(Boolean).join(" ");
+    } catch {
+      backendMessage = responseText;
+    }
+    console.error(`Supabase roster request failed (HTTP ${response.status}): ${backendMessage.slice(0, 300)}`);
     if (response.status === 401) {
       throw Object.assign(
         new Error("Supabase rejected the service-role key. Replace SUPABASE_SERVICE_ROLE_KEY in Vercel, then redeploy."),
         { status: 503 },
       );
     }
-    throw Object.assign(new Error(`Supabase roster request failed (HTTP ${response.status}).`), {
+    if (/roster_members_department_check|department.*check constraint|check constraint.*department/i.test(backendMessage)) {
+      throw Object.assign(new Error("Supabase still has the old department restriction. Run supabase/access-permissions-migration.sql in the Supabase SQL Editor, then retry."), { status: 503 });
+    }
+    const safeDetail = backendMessage.replace(/\s+/g, " ").trim().slice(0, 240);
+    throw Object.assign(new Error(`Supabase roster request failed (HTTP ${response.status})${safeDetail ? `: ${safeDetail}` : "."}`), {
       status: 503,
     });
   }
-  const text = await response.text();
-  return text ? JSON.parse(text) : [];
+  return responseText ? JSON.parse(responseText) : [];
 }
 
 const ACCESS_PERMISSION_KEYS = [
