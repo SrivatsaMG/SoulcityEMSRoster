@@ -1219,12 +1219,16 @@ export async function parseRosterImport(fileName, base64) {
 
 async function applyRosterImport(imported, mode) {
   const current = await loadRoster();
+  const normalizedImported = imported.map((member) => ({
+    ...member,
+    id: typeof member.id === "string" && member.id.trim() ? member.id.trim() : randomUUID(),
+  }));
   let finalRoster;
   if (mode === "replace") {
-    finalRoster = imported.map((member) => ({ ...member, id: member.id || randomUUID() }));
+    finalRoster = normalizedImported;
   } else {
     const byId = new Map(current.map((member) => [member.id, member]));
-    for (const member of imported) byId.set(member.id, member);
+    for (const member of normalizedImported) byId.set(member.id, member);
     finalRoster = [...byId.values()];
   }
 
