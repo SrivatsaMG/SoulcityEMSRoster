@@ -130,7 +130,8 @@ async function loadRoster() {
     state.isAdmin = user.isAdmin;
     state.isSuperAdmin = user.isSuperAdmin;
     state.permissions = user.permissions || [];
-    document.querySelector("#access-page-button").hidden = !user.isSuperAdmin;
+    const accessPageButton = document.querySelector("#access-page-button");
+    if (accessPageButton) accessPageButton.hidden = !user.isSuperAdmin;
     state.username = user.username;
     renderAuth(user);
 
@@ -173,24 +174,31 @@ function renderAuth(user) {
   const importButton = document.querySelector("#import-button");
   const columnButton = document.querySelector("#column-button");
   const canSignIn = user.discordEnabled && Boolean(supabaseClient);
-  login.hidden = user.authenticated;
-  login.textContent = canSignIn ? "Sign in with Discord" : "Discord sign-in unavailable";
-  login.disabled = !canSignIn;
-  login.title = canSignIn
-    ? "Sign in with Discord"
-    : user.discordEnabled
-      ? "The Supabase browser SDK did not load. Check the /supabase.js deployment asset."
-      : "Set SUPABASE_URL and SUPABASE_ANON_KEY in Vercel and enable the Discord provider in Supabase Auth.";
-  logout.hidden = !user.authenticated;
-  logout.title = user.username ? `Signed in as ${user.username}` : "Sign out";
-  account.hidden = !user.authenticated;
-  account.textContent = user.username
-    ? `${state.isSuperAdmin ? "Super admin · " : ""}${user.username}`
-    : "";
-  add.hidden = !state.isAdmin;
-  importButton.hidden = !state.permissions.includes("edit_roster") && !state.isSuperAdmin;
-  columnButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");
-  document.querySelector(".manage-heading").hidden = !state.isAdmin;
+  if (login) {
+    login.hidden = user.authenticated;
+    login.textContent = canSignIn ? "Sign in with Discord" : "Discord sign-in unavailable";
+    login.disabled = !canSignIn;
+    login.title = canSignIn
+      ? "Sign in with Discord"
+      : user.discordEnabled
+        ? "The Supabase browser SDK did not load. Check the /supabase.js deployment asset."
+        : "Set SUPABASE_URL and SUPABASE_ANON_KEY in Vercel and enable the Discord provider in Supabase Auth.";
+  }
+  if (logout) {
+    logout.hidden = !user.authenticated;
+    logout.title = user.username ? `Signed in as ${user.username}` : "Sign out";
+  }
+  if (account) {
+    account.hidden = !user.authenticated;
+    account.textContent = user.username
+      ? `${state.isSuperAdmin ? "Super admin · " : ""}${user.username}`
+      : "";
+  }
+  if (add) add.hidden = !state.isAdmin;
+  if (importButton) importButton.hidden = !state.permissions.includes("edit_roster") && !state.isSuperAdmin;
+  if (columnButton) columnButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");
+  const manageHeading = document.querySelector(".manage-heading");
+  if (manageHeading) manageHeading.hidden = !state.isAdmin;
 }
 
 function populateFilters() {
@@ -381,6 +389,7 @@ function showDoc(key) {
 function openEditor(member) {
   if (!state.isAdmin) return;
   const form = elements.memberForm;
+  if (!form) return;
   form.reset();
   document.querySelector("#member-id").value = member?.id || "";
   document.querySelector("#editor-title").textContent = member ? "Edit responder" : "Add responder";
@@ -450,7 +459,8 @@ async function deleteMember() {
   }
 }
 
-document.querySelector("#login-button").addEventListener("click", async () => {
+const loginButton = document.querySelector("#login-button");
+if (loginButton) loginButton.addEventListener("click", async () => {
   if (!supabaseClient) {
     showToast("Discord sign-in is not configured for this deployment.", true);
     return;
@@ -466,7 +476,8 @@ document.querySelector("#login-button").addEventListener("click", async () => {
     showToast(error.message || "Discord sign-in could not be started.", true);
   }
 });
-document.querySelector("#logout-button").addEventListener("click", async () => {
+const logoutButton = document.querySelector("#logout-button");
+if (logoutButton) logoutButton.addEventListener("click", async () => {
   try {
     const { error } = await supabaseClient.auth.signOut();
     if (error) throw new Error(error.message || "Could not sign out.");
@@ -476,14 +487,21 @@ document.querySelector("#logout-button").addEventListener("click", async () => {
     showToast(error.message, true);
   }
 });
-document.querySelector("#add-button").addEventListener("click", () => openEditor());
-document.querySelector("#column-button").addEventListener("click", openColumnEditor);
-document.querySelector("#import-button").addEventListener("click", () => {
-  document.querySelector("#import-form").reset();
-  document.querySelector("#import-error").hidden = true;
-  document.querySelector("#import-dialog").showModal();
+const addButton = document.querySelector("#add-button");
+if (addButton) addButton.addEventListener("click", () => openEditor());
+const columnButton = document.querySelector("#column-button");
+if (columnButton) columnButton.addEventListener("click", openColumnEditor);
+const importButton = document.querySelector("#import-button");
+if (importButton) importButton.addEventListener("click", () => {
+  const form = document.querySelector("#import-form");
+  const errorBox = document.querySelector("#import-error");
+  const dialog = document.querySelector("#import-dialog");
+  if (form) form.reset();
+  if (errorBox) errorBox.hidden = true;
+  if (dialog) dialog.showModal();
 });
-document.querySelector("#import-form").addEventListener("submit", async (event) => {
+const importForm = document.querySelector("#import-form");
+if (importForm) importForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const file = document.querySelector("#import-file").files[0];
   const mode = document.querySelector("#import-mode").value;
@@ -523,7 +541,8 @@ document.querySelector("#import-form").addEventListener("submit", async (event) 
     errorBox.hidden = false;
   }
 });
-document.querySelector("#column-form").addEventListener("submit", async (event) => {
+const columnForm = document.querySelector("#column-form");
+if (columnForm) columnForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const items = [...document.querySelectorAll("#column-list .column-item")];
   const layout = {
@@ -544,30 +563,36 @@ document.querySelector("#column-form").addEventListener("submit", async (event) 
     showToast(error.message, true);
   }
 });
-document.querySelector("#reset-columns").addEventListener("click", () => openColumnEditorWithDefault());
+const resetColumnsButton = document.querySelector("#reset-columns");
+if (resetColumnsButton) resetColumnsButton.addEventListener("click", () => openColumnEditorWithDefault());
 
 function openColumnEditorWithDefault() {
   state.columnOrder = ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"];
   state.hiddenColumns = [];
   openColumnEditor();
 }
-document.querySelector("#retry-button").addEventListener("click", loadRoster);
-document.querySelector("#clear-filters").addEventListener("click", clearFilters);
-document.querySelector("#empty-clear").addEventListener("click", clearFilters);
+const retryButton = document.querySelector("#retry-button");
+if (retryButton) retryButton.addEventListener("click", loadRoster);
+const clearFiltersButton = document.querySelector("#clear-filters");
+if (clearFiltersButton) clearFiltersButton.addEventListener("click", clearFilters);
+const emptyClearButton = document.querySelector("#empty-clear");
+if (emptyClearButton) emptyClearButton.addEventListener("click", clearFilters);
 elements.search.addEventListener("input", (event) => setFilter("query", event.target.value));
 elements.department.addEventListener("change", (event) => setFilter("department", event.target.value));
 elements.status.addEventListener("change", (event) => setFilter("status", event.target.value));
 elements.shift.addEventListener("change", (event) => setFilter("shift", event.target.value));
 elements.certification.addEventListener("change", (event) => setFilter("certification", event.target.value));
 elements.memberForm.addEventListener("submit", saveMember);
-document.querySelector("#delete-button").addEventListener("click", deleteMember);
+const deleteButton = document.querySelector("#delete-button");
+if (deleteButton) deleteButton.addEventListener("click", deleteMember);
 document.querySelectorAll("[data-close]").forEach((button) => {
   button.addEventListener("click", () => document.querySelector(`#${button.dataset.close}`).close());
 });
 document.querySelectorAll("[data-doc]").forEach((button) => {
   button.addEventListener("click", () => showDoc(button.dataset.doc));
 });
-document.querySelector("#roster-body").addEventListener("click", (event) => {
+const rosterBody = document.querySelector("#roster-body");
+if (rosterBody) rosterBody.addEventListener("click", (event) => {
   const editButton = event.target.closest("[data-action='edit']");
   if (editButton) {
     event.stopPropagation();
@@ -577,7 +602,7 @@ document.querySelector("#roster-body").addEventListener("click", (event) => {
   const row = event.target.closest(".member-row");
   if (row) showProfile(state.members.find((member) => member.id === row.dataset.id));
 });
-document.querySelector("#roster-body").addEventListener("keydown", (event) => {
+if (rosterBody) rosterBody.addEventListener("keydown", (event) => {
   if ((event.key === "Enter" || event.key === " ") && event.target.matches(".member-row")) {
     event.preventDefault();
     showProfile(state.members.find((member) => member.id === event.target.dataset.id));
