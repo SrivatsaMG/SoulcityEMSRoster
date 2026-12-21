@@ -39,6 +39,7 @@ const state = {
   columnOrder: ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"],
   hiddenColumns: [],
   rowOrder: [],
+  rankGroupOrder: [],
   username: "",
   filters: { query: "", department: "", status: "", shift: "", certification: "" },
 };
@@ -178,10 +179,12 @@ async function loadRoster() {
       if (Array.isArray(layout.columnOrder)) state.columnOrder = layout.columnOrder;
       if (Array.isArray(layout.hiddenColumns)) state.hiddenColumns = layout.hiddenColumns;
       if (Array.isArray(layout.rowOrder)) state.rowOrder = layout.rowOrder;
+      if (Array.isArray(layout.rankGroupOrder)) state.rankGroupOrder = layout.rankGroupOrder;
     } catch {
       state.columnOrder = ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"];
       state.hiddenColumns = [];
       state.rowOrder = [];
+      state.rankGroupOrder = [];
     }
 
     const roster = await api("/api/roster");
@@ -371,8 +374,7 @@ function renderMemberRow(member, index) {
     const column = rosterColumns[key];
     return `<td class="${column.className || ""}">${column.value(member, index)}</td>`;
   }).join("");
-  const movable = state.isSuperAdmin || state.permissions.includes("manage_roster_layout");
-  return `<tr class="member-row" data-id="${escapeHtml(member.id)}" tabindex="0"${movable ? ' draggable="true"' : ""} aria-label="View ${escapeHtml(member.name)} profile">
+  return `<tr class="member-row" data-id="${escapeHtml(member.id)}" tabindex="0" aria-label="View ${escapeHtml(member.name)} profile">
     ${cells}
     ${state.isAdmin ? `<td><button class="button button-outline manage-button" type="button" data-action="edit" data-id="${escapeHtml(member.id)}">Edit</button></td>` : ""}
   </tr>`;
@@ -393,54 +395,70 @@ function renderRoster() {
   }
   elements.emptyState.hidden = true;
 
+  const rankNames = [...new Set(members.map((member) => member.rank).filter(Boolean))].sort((a, b) => {
+    const aMember = members.find((member) => member.rank === a);
+    const bMember = members.find((member) => member.rank === b);
+    return (aMember?.rankOrder || 99) - (bMember?.rankOrder || 99) || a.localeCompare(b);
+  });
+  const orderedRanks = [...state.rankGroupOrder, ...rankNames.filter((rank) => !state.rankGroupOrder.includes(rank))]
+    .filter((rank) => rankNames.includes(rank));
+
   let index = 0;
-  elements.rosterBody.innerHTML = members.map((member) => renderMemberRow(member, index++)).join("");
-  bindRowDrag();
+  elements.rosterBody.innerHTML = orderedRanks.map((rank) => {
+    const rankMembers = members.filter((member) => member.rank === rank);
+    const columnCount = visibleRosterColumns().length + (state.isAdmin ? 1 : 0);
+    const heading = `<tr class="rank-group-row" draggable="${state.isSuperAdmin || state.permissions.includes("manage_roster_layout")}" data-rank="${escapeHtml(rank)}"><td colspan="${columnCount}"><span class="rank-group-drag" aria-hidden="true">⋮⋮</span><strong>${escapeHtml(rank)}</strong><span class="rank-group-count">${rankMembers.length} ${rankMembers.length === 1 ? "member" : "members"}</span></td></tr>`;
+    const rows = rankMembers.map((member) => renderMemberRow(member, index++)).join("");
+    return heading + rows;
+  }).join("");
+  bindRankGroupDrag();
 }
 
-async function saveRowOrder(rowOrder) {
+async function saveRankGroupOrder(rankGroupOrder) {
   try {
     await api("/api/roster-layout", {
       method: "PUT",
       body: JSON.stringify({
         columnOrder: state.columnOrder,
         hiddenColumns: state.hiddenColumns,
-        rowOrder,
+        rowOrder: state.rowOrder,
+        rankGroupOrder,
       }),
     });
-    state.rowOrder = rowOrder;
-    showToast("Roster row order saved.");
+    state.rankGroupOrder = rankGroupOrder;
+    showToast("Rank group order saved.");
   } catch (error) {
     showToast(error.message, true);
   }
 }
 
-function bindRowDrag() {
+function bindRankGroupDrag() {
   if (!state.isSuperAdmin && !state.permissions.includes("manage_roster_layout")) return;
-  let draggedId = "";
-  document.querySelectorAll("#roster-body tr.member-row").forEach((row) => {
-    row.addEventListener("dragstart", () => {
-      draggedId = row.dataset.id;
-      row.classList.add("row-dragging");
+  let draggedRank = "";
+  document.querySelectorAll("#roster-body tr.rank-group-row").forEach((header) => {
+    header.addEventListener("dragstart", () => {
+      draggedRank = header.dataset.rank;
+      header.classList.add("rank-group-dragging");
     });
-    row.addEventListener("dragend", () => row.classList.remove("row-dragging"));
-    row.addEventListener("dragover", (event) => event.preventDefault());
-    row.addEventListener("drop", async (event) => {
+    header.addEventListener("dragend", () => header.classList.remove("rank-group-dragging"));
+    header.addEventListener("dragover", (event) => event.preventDefault());
+    header.addEventListener("drop", async (event) => {
       event.preventDefault();
-      const targetId = row.dataset.id;
-      if (!draggedId || draggedId === targetId) return;
-      const visibleIds = [...document.querySelectorAll("#roster-body tr.member-row")].map((item) => item.dataset.id);
-      const sourceIndex = visibleIds.indexOf(draggedId);
-      const targetIndex = visibleIds.indexOf(targetId);
+      const targetRank = header.dataset.rank;
+      if (!draggedRank || draggedRank === targetRank) return;
+      const rankNames = [...document.querySelectorAll("#roster-body tr.rank-group-row")]
+        .map((item) => item.dataset.rank);
+      const sourceIndex = rankNames.indexOf(draggedRank);
+      const targetIndex = rankNames.indexOf(targetRank);
       if (sourceIndex < 0 || targetIndex < 0) return;
-      visibleIds.splice(sourceIndex, 1);
-      visibleIds.splice(targetIndex, 0, draggedId);
-      const remainingIds = state.members.map((member) => member.id).filter((id) => !visibleIds.includes(id));
-      await saveRowOrder([...visibleIds, ...remainingIds]);
+      rankNames.splice(sourceIndex, 1);
+      rankNames.splice(targetIndex, 0, draggedRank);
+      await saveRankGroupOrder(rankNames);
       renderRoster();
     });
   });
 }
+
 
 function clearFilters() {
   state.filters = { query: "", department: "", status: "", shift: "", certification: "" };
