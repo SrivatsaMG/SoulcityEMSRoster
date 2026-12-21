@@ -1,5 +1,5 @@
 const config = window.SOULCITY_CONFIG || {};
-const supabase = config.url && config.anonKey && window.supabase?.createClient
+const supabaseClient = config.url && config.anonKey && window.supabase?.createClient
   ? window.supabase.createClient(config.url, config.anonKey)
   : null;
 
@@ -14,8 +14,8 @@ function toast(message, isError = false) {
 
 async function api(path, options = {}) {
   let headers = { "Content-Type": "application/json" };
-  if (supabase) {
-    const { data } = await supabase.auth.getSession();
+  if (supabaseClient) {
+    const { data } = await supabaseClient.auth.getSession();
     if (data.session?.access_token) {
       headers.Authorization = `Bearer ${data.session.access_token}`;
     }
@@ -242,7 +242,7 @@ document.querySelector("#migrate-sheet-button").addEventListener("click", async 
 });
 
 document.querySelector("#access-signout").addEventListener("click", async () => {
-  if (supabase) await supabase.auth.signOut();
+  if (supabaseClient) await supabaseClient.auth.signOut();
   window.location.href = "/";
 });
 
