@@ -3,11 +3,11 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Apply for LOA - Soulcity EMS</title>
+    <title>LOA and Resignation - Soulcity EMS</title>
     <link rel="stylesheet" href="/styles.css?v=10">
     <script src="/supabase.js" defer></script>
     <script src="/config.js" defer></script>
-    <script src="/loa.js?v=3" defer></script>
+    <script src="/loa.js?v=4" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -17,20 +17,29 @@
           <span class="brand-divider" aria-hidden="true"></span>
           <span class="brand-copy"><strong>EMS</strong><small>PUBLIC SAFETY</small></span>
         </a>
-        <nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/">Roster</a><span class="nav-link active">LOA request</span></nav>
+        <nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/">Roster</a><span class="nav-link active">LOA / Resignation</span></nav>
         <div class="topbar-actions"><span id="loa-account" class="account-name"></span></div>
       </header>
       <main class="access-page">
-        <div class="eyebrow"><span class="eyebrow-line"></span> LEAVE REQUEST</div>
-        <h1>Apply for leave</h1>
-        <p>Submit an LOA request with the dates you will be away.</p>
+        <div class="eyebrow"><span class="eyebrow-line"></span> STAFF REQUESTS</div>
+        <h1>LOA and resignation</h1>
+        <p>Your identity and roster role come from your signed-in Discord account and roster profile.</p>
+        <section class="access-card loa-profile" id="loa-profile" aria-live="polite">Loading your Discord and roster profile…</section>
         <section class="access-card">
+          <div class="staff-request-tabs" role="tablist" aria-label="Request type">
+            <button class="button button-primary" id="loa-tab" type="button" role="tab" aria-selected="true">Apply for LOA</button>
+            <button class="button button-outline" id="resignation-tab" type="button" role="tab" aria-selected="false">Submit resignation</button>
+          </div>
           <form class="loa-form" id="loa-form">
-            <label>Responder name<input id="loa-name" maxlength="100" required></label>
             <label>Start date<input id="loa-start" type="date" required></label>
             <label>End date<input id="loa-end" type="date" required></label>
             <label class="loa-reason">Reason<textarea id="loa-reason" maxlength="500" required></textarea></label>
             <button class="button button-primary" type="submit">Submit LOA request</button>
+          </form>
+          <form class="loa-form" id="resignation-form" hidden>
+            <label>Requested final day<input id="resignation-date" type="date" required></label>
+            <label class="loa-reason">Reason<textarea id="resignation-reason" maxlength="500" required></textarea></label>
+            <button class="button button-primary" type="submit">Submit resignation</button>
           </form>
         </section>
         <section class="access-card">

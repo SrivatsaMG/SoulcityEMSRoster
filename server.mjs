@@ -1241,13 +1241,25 @@ async function handleApi(request, response, url) {
       const discordId = discordUserId(user);
       if (!discordId) throw Object.assign(new Error("Your Discord identity could not be verified."), { status: 401 });
       const payload = await readJson(request);
-      if (typeof payload.applicantName !== "string" || payload.applicantName.trim().length < 2) {
-        throw Object.assign(new Error("Applicant name is required."), { status: 400 });
+      const requestType = payload.requestType === "resignation" ? "resignation" : "loa";
+      const roster = await loadRoster();
+      const rosterMember = roster.find((member) => member.discordId === discordId);
+      const applicantName = rosterMember?.name
+        || user.user_metadata?.global_name
+        || user.user_metadata?.name
+        || user.user_metadata?.full_name
+        || "Discord member";
+      const applicantRank = rosterMember?.rank || "Not found on roster";
+      let startDate = payload.startDate;
+      let endDate = payload.endDate;
+      if (requestType === "resignation") {
+        startDate = payload.resignationDate;
+        endDate = payload.resignationDate;
       }
-      if (!isValidDate(payload.startDate) || !isValidDate(payload.endDate)) {
+      if (!isValidDate(startDate) || !isValidDate(endDate)) {
         throw Object.assign(new Error("Start and end dates must use YYYY-MM-DD format."), { status: 400 });
       }
-      if (payload.endDate < payload.startDate) {
+      if (endDate < startDate) {
         throw Object.assign(new Error("End date cannot be before start date."), { status: 400 });
       }
       if (typeof payload.reason !== "string" || payload.reason.trim().length < 5) {
@@ -1255,11 +1267,13 @@ async function handleApi(request, response, url) {
       }
       const requestRow = {
         discord_id: discordId,
-        applicant_name: payload.applicantName.trim(),
-        roster_member_id: typeof payload.rosterMemberId === "string" ? payload.rosterMemberId : null,
+        applicant_name: applicantName,
+        applicant_rank: applicantRank,
+        roster_member_id: rosterMember?.id || null,
+        request_type: requestType,
         reason: payload.reason.trim(),
-        start_date: payload.startDate,
-        end_date: payload.endDate,
+        start_date: startDate,
+        end_date: endDate,
         status: "pending",
       };
       const rows = await supabaseLoaRequest("POST", {}, requestRow);
@@ -1278,14 +1292,22 @@ async function handleApi(request, response, url) {
     const user = await authenticateUser(request);
     if (!user) throw Object.assign(new Error("Sign in with Discord to view LOA requests."), { status: 401 });
     const discordId = discordUserId(user);
+    const roster = await loadRoster();
+    const rosterMember = roster.find((member) => member.discordId === discordId);
+    const profile = {
+      discordId,
+      name: rosterMember?.name || user.user_metadata?.global_name || user.user_metadata?.name || "Discord member",
+      rank: rosterMember?.rank || "Not found on roster",
+      department: rosterMember?.department || "",
+    };
     const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
     const superAdmin = isSuperAdmin(user);
     if (isAdmin || superAdmin) {
       const rows = await supabaseLoaRequest("GET", { order: "created_at.desc" });
-      sendJson(response, 200, { requests: rows });
+      sendJson(response, 200, { requests: rows, profile });
     } else {
       const rows = await supabaseLoaRequest("GET", { discord_id: `eq.${discordId}`, order: "created_at.desc" });
-      sendJson(response, 200, { requests: rows });
+      sendJson(response, 200, { requests: rows, profile });
     }
     return true;
   }
@@ -1312,7 +1334,9 @@ async function handleApi(request, response, url) {
     if (!rows[0]) throw Object.assign(new Error("LOA request not found."), { status: 404 });
     await sendLoaWebhook(rows[0], payload.status);
     if (payload.status === "approved" && rows[0].roster_member_id) {
-      await updateRosterMember(rows[0].roster_member_id, { status: "LOA" });
+      await updateRosterMember(rows[0].roster_member_id, {
+        status: rows[0].request_type === "resignation" ? "Inactive" : "LOA",
+      });
     }
     sendJson(response, 200, rows[0]);
     return true;

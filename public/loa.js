@@ -38,9 +38,12 @@ async function api(path, options = {}) {
 
 async function loadHistory() {
   const result = await api("/api/loa");
+  const profile = result.profile || {};
+  document.querySelector("#loa-profile").innerHTML = `Signed in as <strong>${escapeHtml(profile.name || "Discord member")}</strong> · ${escapeHtml(profile.rank || "Role unavailable")}${profile.department ? ` · ${escapeHtml(profile.department)}` : ""}`;
   document.querySelector("#loa-history").innerHTML = result.requests.map((request) => `
     <article class="loa-request-card">
-      <strong>${escapeHtml(request.status.toUpperCase())}</strong>
+      <strong>${escapeHtml((request.request_type === "resignation" ? "RESIGNATION · " : "LOA · ") + request.status.toUpperCase())}</strong>
+      <span>${escapeHtml(request.applicant_name)} · ${escapeHtml(request.applicant_rank || "Role unavailable")}</span>
       <span>${escapeHtml(request.start_date)} to ${escapeHtml(request.end_date)}</span>
       <p>${escapeHtml(request.reason)}</p>
       ${request.decision_note ? `<small>${escapeHtml(request.decision_note)}</small>` : ""}
@@ -54,6 +57,17 @@ function escapeHtml(value) {
   })[character]);
 }
 
+function selectRequest(type) {
+  const isLoa = type === "loa";
+  document.querySelector("#loa-form").hidden = !isLoa;
+  document.querySelector("#resignation-form").hidden = isLoa;
+  document.querySelector("#loa-tab").className = `button ${isLoa ? "button-primary" : "button-outline"}`;
+  document.querySelector("#resignation-tab").className = `button ${isLoa ? "button-outline" : "button-primary"}`;
+}
+
+document.querySelector("#loa-tab").addEventListener("click", () => selectRequest("loa"));
+document.querySelector("#resignation-tab").addEventListener("click", () => selectRequest("resignation"));
+
 document.querySelector("#loa-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const startDate = document.querySelector("#loa-start").value;
@@ -66,7 +80,7 @@ document.querySelector("#loa-form").addEventListener("submit", async (event) => 
     await api("/api/loa", {
       method: "POST",
       body: JSON.stringify({
-        applicantName: document.querySelector("#loa-name").value,
+        requestType: "loa",
         startDate,
         endDate,
         reason: document.querySelector("#loa-reason").value,
@@ -74,6 +88,25 @@ document.querySelector("#loa-form").addEventListener("submit", async (event) => 
     });
     toast("LOA request submitted.");
     document.querySelector("#loa-form").reset();
+    await loadHistory();
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+
+document.querySelector("#resignation-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await api("/api/loa", {
+      method: "POST",
+      body: JSON.stringify({
+        requestType: "resignation",
+        resignationDate: document.querySelector("#resignation-date").value,
+        reason: document.querySelector("#resignation-reason").value,
+      }),
+    });
+    toast("Resignation submitted.");
+    document.querySelector("#resignation-form").reset();
     await loadHistory();
   } catch (error) {
     toast(error.message, true);

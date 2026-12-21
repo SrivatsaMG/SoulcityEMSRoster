@@ -19,3 +19,8 @@ grant all on public.access_roles to service_role;
 alter table public.access_permissions enable row level security;
 revoke all on public.access_permissions from anon, authenticated;
 grant all on public.access_permissions to service_role;
+
+-- Keep existing LOA requests while adding the identity/role and request type fields.
+alter table public.loa_requests
+  add column if not exists applicant_rank text not null default '',
+  add column if not exists request_type text not null default 'loa';

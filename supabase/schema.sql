@@ -76,7 +76,9 @@ create table if not exists public.loa_requests (
   id uuid primary key default gen_random_uuid(),
   discord_id text not null,
   applicant_name text not null,
+  applicant_rank text not null default '',
   roster_member_id text,
+  request_type text not null default 'loa' check (request_type in ('loa', 'resignation')),
   reason text not null,
   start_date date not null,
   end_date date not null,
@@ -88,6 +90,10 @@ create table if not exists public.loa_requests (
   decided_at timestamptz,
   check (end_date >= start_date)
 );
+
+alter table public.loa_requests
+  add column if not exists applicant_rank text not null default '',
+  add column if not exists request_type text not null default 'loa';
 
 alter table public.loa_requests enable row level security;
 revoke all on public.loa_requests from anon, authenticated;
