@@ -100,6 +100,8 @@ Each user's direct permissions and assigned role IDs are stored in `access_permi
 
 For an existing Supabase project, run the additive [`supabase/access-permissions-migration.sql`](./supabase/access-permissions-migration.sql) in the Supabase SQL Editor. It adds the role-assignment column/table and permissions without touching roster records. `supabase/schema.sql` is for the full initial setup and includes unrelated roster changes.
 
+LOA and resignation webhooks include a clickable link to the request page. To DM applicants their decision as well, set the optional server-side `DISCORD_BOT_TOKEN` in Vercel. The bot must be allowed to create/send DMs to those Discord users; without this token, webhook notifications still work.
+
 The migration also creates the append-only `access_audit_logs` table. The Access Control page records role creation/update/deletion and user access grant/update/removal with actor, timestamp, and before/after state. Access managers can view the 200 most recent entries; all entries remain stored in Supabase.
 
 ## Tests

@@ -48,6 +48,7 @@ const SUPER_ADMIN_DISCORD_ID = process.env.SUPER_ADMIN_DISCORD_ID || "1102116373
 const GOOGLE_SHEET_SYNC_URL = process.env.GOOGLE_SHEET_SYNC_URL || "";
 const GOOGLE_SHEET_SYNC_SECRET = process.env.GOOGLE_SHEET_SYNC_SECRET || "";
 const DISCORD_LOA_WEBHOOK_URL = process.env.DISCORD_LOA_WEBHOOK_URL || "";
+const DISCORD_BOT_TOKEN = process.env.DISCORD_BOT_TOKEN || "";
 const supabaseOrigin = SUPABASE_URL ? new URL(SUPABASE_URL).origin : "";
 const supabaseAuthEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 const supabaseDatabaseEnabled = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
@@ -759,10 +760,12 @@ async function supabaseLoaRequest(method, filters = {}, body) {
 
 async function sendLoaWebhook(request, decision = "") {
   if (!DISCORD_LOA_WEBHOOK_URL) return;
-  const title = decision
-    ? `LOA ${decision.toUpperCase()}`
-    : "NEW LOA REQUEST";
+  const typeName = request.request_type === "resignation" ? "RESIGNATION" : "LOA";
+  const title = decision ? `${typeName} ${decision.toUpperCase()}` : `NEW ${typeName} REQUEST`;
   const color = decision === "approved" ? 3066993 : decision === "rejected" ? 15158332 : 16705372;
+  const requestUrl = decision
+    ? `${getPublicBaseUrl()}/loa.html`
+    : `${getPublicBaseUrl()}/requests.html?request=${encodeURIComponent(request.id || "")}`;
   try {
     await fetch(DISCORD_LOA_WEBHOOK_URL, {
       method: "POST",
@@ -770,9 +773,11 @@ async function sendLoaWebhook(request, decision = "") {
       body: JSON.stringify({
         embeds: [{
           title,
+          url: requestUrl,
           color,
           fields: [
             { name: "Applicant", value: request.applicant_name || "Unknown", inline: true },
+            { name: "Roster role", value: request.applicant_rank || "Not found on roster", inline: true },
             { name: "Discord ID", value: request.discord_id || "Unknown", inline: true },
             { name: "From", value: request.start_date || "Unknown", inline: true },
             { name: "To", value: request.end_date || "Unknown", inline: true },
@@ -786,6 +791,35 @@ async function sendLoaWebhook(request, decision = "") {
     });
   } catch (error) {
     console.warn("Discord LOA webhook delivery failed.", error);
+  }
+}
+
+async function sendLoaDecisionDm(request) {
+  if (!DISCORD_BOT_TOKEN || !request.discord_id) return;
+  const typeName = request.request_type === "resignation" ? "resignation" : "LOA";
+  const status = request.status === "approved" ? "approved" : "rejected";
+  const content = `Your ${typeName} request has been ${status}.\nRequested dates: ${request.start_date}${request.request_type === "resignation" ? "" : ` to ${request.end_date}`}\n${request.decision_note ? `Note: ${request.decision_note}\n` : ""}View your requests: ${getPublicBaseUrl()}/loa.html`;
+  try {
+    const channelResponse = await fetch("https://discord.com/api/v10/users/@me/channels", {
+      method: "POST",
+      headers: { Authorization: `Bot ${DISCORD_BOT_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ recipient_id: request.discord_id }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!channelResponse.ok) {
+      console.warn(`Discord LOA DM channel creation failed (HTTP ${channelResponse.status}).`);
+      return;
+    }
+    const channel = await channelResponse.json();
+    const messageResponse = await fetch(`https://discord.com/api/v10/channels/${encodeURIComponent(channel.id)}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bot ${DISCORD_BOT_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!messageResponse.ok) console.warn(`Discord LOA DM delivery failed (HTTP ${messageResponse.status}).`);
+  } catch (error) {
+    console.warn("Discord LOA DM delivery failed.", error);
   }
 }
 
@@ -1340,7 +1374,10 @@ async function handleApi(request, response, url) {
       const rows = await supabaseLoaRequest("POST", {}, requestRow);
       const loa = rows[0];
       await sendLoaWebhook({
+        id: loa.id,
+        request_type: loa.request_type,
         applicant_name: loa.applicant_name,
+        applicant_rank: loa.applicant_rank,
         discord_id: loa.discord_id,
         start_date: loa.start_date,
         end_date: loa.end_date,
@@ -1396,6 +1433,7 @@ async function handleApi(request, response, url) {
     });
     if (!rows[0]) throw Object.assign(new Error("LOA request not found."), { status: 404 });
     await sendLoaWebhook(rows[0], payload.status);
+    await sendLoaDecisionDm(rows[0]);
     if (payload.status === "approved" && rows[0].roster_member_id) {
       await updateRosterMember(rows[0].roster_member_id, {
         status: rows[0].request_type === "resignation" ? "Inactive" : "LOA",
