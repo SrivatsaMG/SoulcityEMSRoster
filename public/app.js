@@ -159,6 +159,7 @@ function renderAuth(user) {
   const logout = document.querySelector("#logout-button");
   const account = document.querySelector("#account-name");
   const add = document.querySelector("#add-button");
+  const importButton = document.querySelector("#import-button");
   const canSignIn = user.discordEnabled && Boolean(supabaseClient);
   login.hidden = user.authenticated;
   login.textContent = canSignIn ? "Sign in with Discord" : "Discord sign-in unavailable";
@@ -175,6 +176,7 @@ function renderAuth(user) {
     ? `${state.isSuperAdmin ? "Super admin · " : ""}${user.username}`
     : "";
   add.hidden = !state.isAdmin;
+  importButton.hidden = !state.permissions.includes("edit_roster") && !state.isSuperAdmin;
   document.querySelector(".manage-heading").hidden = !state.isAdmin;
 }
 
@@ -404,6 +406,51 @@ document.querySelector("#logout-button").addEventListener("click", async () => {
   }
 });
 document.querySelector("#add-button").addEventListener("click", () => openEditor());
+document.querySelector("#import-button").addEventListener("click", () => {
+  document.querySelector("#import-form").reset();
+  document.querySelector("#import-error").hidden = true;
+  document.querySelector("#import-dialog").showModal();
+});
+document.querySelector("#import-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const file = document.querySelector("#import-file").files[0];
+  const mode = document.querySelector("#import-mode").value;
+  const errorBox = document.querySelector("#import-error");
+  errorBox.hidden = true;
+  if (!file) {
+    errorBox.textContent = "Select an Excel or CSV file.";
+    errorBox.hidden = false;
+    return;
+  }
+  if (file.size > 9 * 1024 * 1024) {
+    errorBox.textContent = "The spreadsheet must be smaller than 9 MB.";
+    errorBox.hidden = false;
+    return;
+  }
+  if (!/\.(xlsx|csv)$/i.test(file.name)) {
+    errorBox.textContent = "Only .xlsx and .csv files are supported.";
+    errorBox.hidden = false;
+    return;
+  }
+  try {
+    const base64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+      reader.onerror = () => reject(new Error("Could not read the selected file."));
+      reader.readAsDataURL(file);
+    });
+    const result = await api("/api/roster/import", {
+      method: "POST",
+      body: JSON.stringify({ fileName: file.name, base64, mode }),
+    });
+    document.querySelector("#import-dialog").close();
+    showToast(`Imported ${result.imported} responder${result.imported === 1 ? "" : "s"}.`);
+    await loadRoster();
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+  }
+});
 document.querySelector("#retry-button").addEventListener("click", loadRoster);
 document.querySelector("#clear-filters").addEventListener("click", clearFilters);
 document.querySelector("#empty-clear").addEventListener("click", clearFilters);

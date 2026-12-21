@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { strFromU8, unzipSync } from "fflate";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -24,7 +25,7 @@ const DATA_FILE = path.resolve(ROOT, process.env.ROSTER_FILE || "data/roster.jso
 const ACCESS_FILE = path.resolve(ROOT, process.env.ACCESS_FILE || "data/access.json");
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
-const MAX_BODY_BYTES = 64 * 1024;
+const MAX_BODY_BYTES = 10 * 1024 * 1024;
 const ROLE_CHECK_CACHE_MS = 60 * 1000;
 const VALID_STATUSES = new Set(["Active", "Reserve", "LOA"]);
 const VALID_DEPARTMENTS = new Set(["EMS", "Medical Command"]);
@@ -653,6 +654,253 @@ async function deleteRosterMember(id) {
   });
 }
 
+function parseCsvRows(text) {
+  const rows = [];
+  let row = [];
+  let value = "";
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === '"') {
+      if (quoted && text[index + 1] === '"') {
+        value += '"';
+        index += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (character === "," && !quoted) {
+      row.push(value);
+      value = "";
+    } else if ((character === "\n" || character === "\r") && !quoted) {
+      if (character === "\r" && text[index + 1] === "\n") index += 1;
+      row.push(value);
+      rows.push(row);
+      row = [];
+      value = "";
+    } else {
+      value += character;
+    }
+  }
+  if (value || row.length) {
+    row.push(value);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function decodeXml(value) {
+  return value
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+function columnIndex(reference) {
+  const letters = String(reference).match(/[A-Z]+/i)?.[0] || "A";
+  let index = 0;
+  for (const character of letters.toUpperCase()) {
+    index = index * 26 + character.charCodeAt(0) - 64;
+  }
+  return index;
+}
+
+function excelSerialToIso(value) {
+  if (!/^\d+(?:\.\d+)?$/.test(value)) return value;
+  const serial = Number(value);
+  if (!Number.isFinite(serial) || serial < 1) return value;
+  const milliseconds = Math.round((serial - 25569) * 86400 * 1000);
+  const date = new Date(milliseconds);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toISOString().slice(0, 10);
+}
+
+function parseXlsxRows(buffer) {
+  let archive;
+  try {
+    archive = unzipSync(new Uint8Array(buffer));
+  } catch {
+    throw Object.assign(new Error("Could not read the selected Excel file."), { status: 400 });
+  }
+
+  const readXml = (name) => archive[name] ? strFromU8(archive[name]) : "";
+  const sharedXml = readXml("xl/sharedStrings.xml");
+  const sharedStrings = [...sharedXml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/gi)].map((match) =>
+    [...match[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/gi)]
+      .map((textMatch) => decodeXml(textMatch[1]))
+      .join(""),
+  );
+
+  const workbookXml = readXml("xl/workbook.xml");
+  const relationshipXml = readXml("xl/_rels/workbook.xml.rels");
+  const firstSheet = workbookXml.match(/<sheet\b[^>]*r:id="([^"]+)"/i);
+  let sheetPath = "xl/worksheets/sheet1.xml";
+  if (firstSheet) {
+    const relationshipId = firstSheet[1];
+    const relationship = [...relationshipXml.matchAll(/<Relationship\b[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/gi)]
+      .find((match) => match[1] === relationshipId);
+    if (relationship) {
+      sheetPath = relationship[2].replace(/^\/+/, "");
+      if (!sheetPath.startsWith("xl/")) sheetPath = `xl/${sheetPath}`;
+    }
+  }
+
+  const sheetXml = readXml(sheetPath);
+  if (!sheetXml) {
+    throw Object.assign(new Error("The Excel file does not contain a readable worksheet."), { status: 400 });
+  }
+
+  const rows = [];
+  for (const rowMatch of sheetXml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/gi)) {
+    const row = [];
+    for (const cellMatch of rowMatch[1].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/gi)) {
+      const attributes = cellMatch[1];
+      const reference = attributes.match(/\br="([^"]+)"/i)?.[1] || "";
+      const type = attributes.match(/\bt="([^"]+)"/i)?.[1] || "";
+      const cellXml = cellMatch[2];
+      const inline = [...cellXml.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/gi)]
+        .map((match) => decodeXml(match[1]))
+        .join("");
+      const valueMatch = cellXml.match(/<v\b[^>]*>([\s\S]*?)<\/v>/i);
+      let value = "";
+      if (type === "s" && valueMatch) value = sharedStrings[Number(valueMatch[1])] || "";
+      else if (type === "inlineStr") value = inline;
+      else if (valueMatch) value = decodeXml(valueMatch[1]);
+      if (reference) {
+        const column = columnIndex(reference);
+        row[column - 1] = value;
+      }
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+function normalizeImportHeader(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function importText(value) {
+  if (value === null || value === undefined) return "";
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (typeof value === "object" && value.richText) {
+    return value.richText.map((part) => part.text).join("");
+  }
+  return String(value).trim();
+}
+
+async function parseRosterImport(fileName, base64) {
+  let buffer;
+  try {
+    buffer = Buffer.from(base64, "base64");
+  } catch {
+    throw Object.assign(new Error("The selected spreadsheet is not valid."), { status: 400 });
+  }
+  if (buffer.length === 0 || buffer.length > 9 * 1024 * 1024) {
+    throw Object.assign(new Error("Import file must be between 1 byte and 9 MB."), { status: 413 });
+  }
+
+  let rows;
+  if (/\.csv$/i.test(fileName)) {
+    rows = parseCsvRows(buffer.toString("utf8"));
+  } else {
+    rows = parseXlsxRows(buffer);
+  }
+  if (rows.length < 2) {
+    throw Object.assign(new Error("The spreadsheet must contain a header row and at least one responder."), { status: 400 });
+  }
+
+  const headerAliases = {
+    id: ["id"],
+    name: ["name", "respondername", "responder"],
+    department: ["department"],
+    rank: ["rank"],
+    rankOrder: ["rankorder"],
+    assignment: ["assignment"],
+    unitId: ["unitid", "unit"],
+    status: ["status"],
+    shift: ["shift"],
+    certifications: ["certifications", "qualifications"],
+    joinedAt: ["joinedat", "joineddate", "joindate"],
+    discordId: ["discordid", "discorduserid"],
+    notes: ["notes"],
+  };
+  const headers = rows[0].map(normalizeImportHeader);
+  const fieldByColumn = {};
+  for (const [field, aliases] of Object.entries(headerAliases)) {
+    const column = headers.findIndex((header) => aliases.includes(header));
+    if (column >= 0) fieldByColumn[field] = column + 1;
+  }
+  if (!fieldByColumn.name) {
+    throw Object.assign(new Error('The spreadsheet header must include a "Name" column.'), { status: 400 });
+  }
+
+  const imported = [];
+  for (const row of rows.slice(1)) {
+    const values = {};
+    for (const [field, column] of Object.entries(fieldByColumn)) {
+      values[field] = String(row[column - 1] ?? "").trim();
+    }
+    if (values.joinedAt) values.joinedAt = excelSerialToIso(values.joinedAt);
+    if (!values.name) continue;
+    const member = {
+      id: values.id || randomUUID(),
+      name: values.name,
+      department: values.department || "EMS",
+      rank: values.rank || "",
+      rankOrder: Number(values.rankOrder || 7),
+      assignment: values.assignment || "",
+      unitId: values.unitId || "",
+      status: values.status || "Active",
+      shift: values.shift || "Day",
+      certifications: String(values.certifications || "").split(",").map((item) => item.trim()).filter(Boolean),
+      joinedAt: values.joinedAt || new Date().toISOString().slice(0, 10),
+      discordId: values.discordId || "",
+      notes: values.notes || "",
+    };
+    const validated = validateMember(member);
+    validated.id = member.id;
+    imported.push(validated);
+  }
+  if (!imported.length) {
+    throw Object.assign(new Error("No valid responder rows were found."), { status: 400 });
+  }
+  return imported;
+}
+
+async function applyRosterImport(imported, mode) {
+  const current = await loadRoster();
+  let finalRoster;
+  if (mode === "replace") {
+    finalRoster = imported.map((member) => ({ ...member, id: member.id || randomUUID() }));
+  } else {
+    const byId = new Map(current.map((member) => [member.id, member]));
+    for (const member of imported) byId.set(member.id, member);
+    finalRoster = [...byId.values()];
+  }
+
+  if (ROSTER_DATA_SOURCE === "google_sheet") {
+    await googleSheetRosterRequest({ action: "replace", members: finalRoster });
+  } else if (supabaseDatabaseEnabled) {
+    if (mode === "replace") {
+      for (const member of current) {
+        if (!finalRoster.some((entry) => entry.id === member.id)) {
+          await supabaseRosterRequest("DELETE", { id: `eq.${member.id}` });
+        }
+      }
+    }
+    for (const member of finalRoster) {
+      const existing = current.some((entry) => entry.id === member.id);
+      if (existing) await supabaseRosterRequest("PATCH", { id: `eq.${member.id}` }, memberPatchToRow(member));
+      else await supabaseRosterRequest("POST", {}, memberToRow(member));
+    }
+  } else {
+    await writeRosterFile(finalRoster);
+  }
+  return finalRoster;
+}
+
 export function isSheetSyncAuthorized(request, secret = GOOGLE_SHEET_SYNC_SECRET) {
   if (!secret) return false;
   const provided = request.headers["x-sheet-sync-secret"];
@@ -897,6 +1145,26 @@ async function handleApi(request, response, url) {
       await saveAccessEntries(entries.filter((item) => item.discordId !== accessMatch[1]));
     }
     sendJson(response, 200, { ok: true });
+    return true;
+  }
+
+  if (url.pathname === "/api/roster/import" && request.method === "POST") {
+    requireSameOrigin(request);
+    await requirePermission(request, "edit_roster");
+    const payload = await readJson(request);
+    if (!payload.fileName || !payload.base64) {
+      throw Object.assign(new Error("fileName and base64 are required."), { status: 400 });
+    }
+    if (!["append", "replace"].includes(payload.mode)) {
+      throw Object.assign(new Error("mode must be append or replace."), { status: 400 });
+    }
+    const imported = await parseRosterImport(payload.fileName, payload.base64);
+    const roster = await applyRosterImport(imported, payload.mode);
+    sendJson(response, 200, {
+      imported: imported.length,
+      total: roster.length,
+      members: roster,
+    });
     return true;
   }
 

@@ -87,6 +87,7 @@
             </div>
             <div class="section-tools">
               <span class="member-count" id="member-count" aria-live="polite">Loading roster…</span>
+              <button class="button button-outline import-button" id="import-button" type="button" hidden>Import Excel / CSV</button>
               <button class="button button-primary add-button" id="add-button" type="button" hidden>＋ Add responder</button>
             </div>
           </div>
@@ -182,6 +183,32 @@
     <dialog class="detail-dialog" id="detail-dialog" aria-labelledby="detail-name">
       <div id="detail-content"></div>
       <button class="dialog-close" type="button" data-close="detail-dialog" aria-label="Close profile">×</button>
+    </dialog>
+
+    <dialog class="editor-dialog" id="import-dialog" aria-labelledby="import-title">
+      <form id="import-form">
+        <div class="dialog-heading">
+          <div><div class="eyebrow"><span class="eyebrow-line"></span> ROSTER IMPORT</div><h2 id="import-title">Import Excel or CSV</h2></div>
+          <button class="dialog-close inline-close" type="button" data-close="import-dialog" aria-label="Close importer">×</button>
+        </div>
+        <div class="form-grid">
+          <label class="form-field form-wide">Spreadsheet file
+            <input id="import-file" type="file" accept=".xlsx,.csv" required>
+          </label>
+          <label class="form-field form-wide">Import mode
+            <select id="import-mode" required>
+              <option value="append">Append / update matching IDs</option>
+              <option value="replace">Replace the complete roster</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-error" id="import-error" role="alert" hidden></div>
+        <div class="dialog-actions">
+          <span class="form-spacer"></span>
+          <button class="button button-outline" type="button" data-close="import-dialog">Cancel</button>
+          <button class="button button-primary" id="import-submit" type="submit">Import roster</button>
+        </div>
+      </form>
     </dialog>
 
     <dialog class="detail-dialog doc-dialog" id="doc-dialog" aria-labelledby="doc-title">
