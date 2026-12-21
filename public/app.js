@@ -319,7 +319,7 @@ async function saveRosterLayout(layout) {
   try {
     await api("/api/roster-layout", {
       method: "PUT",
-      body: JSON.stringify({ ...layout, rowOrder: state.rowOrder }),
+      body: JSON.stringify({ ...layout, rowOrder: state.rowOrder, rankGroupOrder: state.rankGroupOrder }),
     });
     state.columnOrder = layout.columnOrder;
     state.hiddenColumns = layout.hiddenColumns;
@@ -407,7 +407,8 @@ function renderRoster() {
   elements.rosterBody.innerHTML = orderedRanks.map((rank) => {
     const rankMembers = members.filter((member) => member.rank === rank);
     const columnCount = visibleRosterColumns().length + (state.isAdmin ? 1 : 0);
-    const heading = `<tr class="rank-group-row" draggable="${state.isSuperAdmin || state.permissions.includes("manage_roster_layout")}" data-rank="${escapeHtml(rank)}"><td colspan="${columnCount}"><span class="rank-group-drag" aria-hidden="true">⋮⋮</span><strong>${escapeHtml(rank)}</strong><span class="rank-group-count">${rankMembers.length} ${rankMembers.length === 1 ? "member" : "members"}</span></td></tr>`;
+    const canMove = state.isSuperAdmin || state.permissions.includes("manage_roster_layout");
+    const heading = `<tr class="rank-group-row" draggable="${canMove}" data-rank="${escapeHtml(rank)}"><td colspan="${columnCount}"><span class="rank-group-drag" aria-hidden="true">⋮⋮</span><strong>${escapeHtml(rank)}</strong>${canMove ? '<span class="rank-group-controls"><button type="button" class="rank-arrow" data-move-rank="-1" aria-label="Move rank group up">▲</button><button type="button" class="rank-arrow" data-move-rank="1" aria-label="Move rank group down">▼</button></span>' : ""}<span class="rank-group-count">${rankMembers.length} ${rankMembers.length === 1 ? "member" : "members"}</span></td></tr>`;
     const rows = rankMembers.map((member) => renderMemberRow(member, index++)).join("");
     return heading + rows;
   }).join("");
@@ -434,6 +435,25 @@ async function saveRankGroupOrder(rankGroupOrder) {
 
 function bindRankGroupDrag() {
   if (!state.isSuperAdmin && !state.permissions.includes("manage_roster_layout")) return;
+  document.querySelectorAll("#roster-body tr.rank-group-row [data-move-rank]").forEach((button) => {
+    button.addEventListener("click", async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const header = button.closest("tr.rank-group-row");
+      const rank = header?.dataset.rank;
+      if (!rank) return;
+      const rankNames = [...document.querySelectorAll("#roster-body tr.rank-group-row")]
+        .map((item) => item.dataset.rank);
+      const sourceIndex = rankNames.indexOf(rank);
+      const direction = Number(button.dataset.moveRank);
+      const targetIndex = sourceIndex + direction;
+      if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= rankNames.length) return;
+      rankNames.splice(sourceIndex, 1);
+      rankNames.splice(targetIndex, 0, rank);
+      await saveRankGroupOrder(rankNames);
+      renderRoster();
+    });
+  });
   let draggedRank = "";
   document.querySelectorAll("#roster-body tr.rank-group-row").forEach((header) => {
     header.addEventListener("dragstart", () => {
@@ -714,7 +734,7 @@ if (columnForm) columnForm.addEventListener("submit", async (event) => {
   try {
     await api("/api/roster-layout", {
       method: "PUT",
-      body: JSON.stringify({ ...layout, rowOrder: state.rowOrder }),
+      body: JSON.stringify({ ...layout, rowOrder: state.rowOrder, rankGroupOrder: state.rankGroupOrder }),
     });
     state.columnOrder = layout.columnOrder;
     state.hiddenColumns = layout.hiddenColumns;

@@ -85,6 +85,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .rank-group-row.rank-group-dragging { opacity: .45; }
 .rank-group-drag { display: inline-block; margin-right: 9px; color: var(--muted); }
 .rank-group-count { float: right; color: var(--muted); font-size: 8px; }
+.rank-group-controls { display: inline-flex; gap: 4px; margin-left: 10px; }
+.rank-arrow { width: 25px; height: 25px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-soft); color: var(--ink); cursor: pointer; font-size: 8px; }
+.rank-arrow:hover { border-color: var(--brand-blue); }
 .access-card { margin-top: 18px; border: 1px solid var(--line); border-radius: 14px; background: rgba(16,24,45,.88); overflow: hidden; }
 .access-form { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto; gap: 12px; align-items: end; padding: 18px; border-bottom: 1px solid var(--line); }
 .access-form label { display: grid; gap: 7px; color: var(--muted); font-size: 11px; }
