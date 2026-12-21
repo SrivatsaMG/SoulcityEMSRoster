@@ -513,6 +513,7 @@ async function supabaseAccessRequest(method, filters = {}, body) {
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });
+  const text = await response.text();
   if (!response.ok) {
     if (response.status === 401) {
       throw Object.assign(
@@ -520,9 +521,14 @@ async function supabaseAccessRequest(method, filters = {}, body) {
         { status: 503 },
       );
     }
+    if (/role_ids|schema cache|column .* does not exist/i.test(text)) {
+      throw Object.assign(
+        new Error("Supabase is missing the access-role assignment schema. Run supabase/access-permissions-migration.sql in the Supabase SQL Editor, then retry."),
+        { status: 503 },
+      );
+    }
     throw Object.assign(new Error(`Access permission request failed (HTTP ${response.status}).`), { status: 503 });
   }
-  const text = await response.text();
   return text ? JSON.parse(text) : [];
 }
 

@@ -98,7 +98,7 @@ Discord user ID `1102116373703954513` is the super administrator. After signing 
 
 Each user's direct permissions and assigned role IDs are stored in `access_permissions`; role names and their permission sets are stored in `access_roles`. The access page shows each user's effective permissions (the union of direct grants and permissions inherited from assigned roles), and lists assigned users under each role. A role must include **Edit roster** to allow editing responder records. Remove a user's access row or unassign/delete a role to revoke that access. These features require Supabase; `data/access.json` is not used by the current server.
 
-If upgrading an existing Supabase project, rerun `supabase/schema.sql` so the `role_ids` column and access-role table are present, then redeploy the app.
+For an existing Supabase project, run the additive [`supabase/access-permissions-migration.sql`](./supabase/access-permissions-migration.sql) in the Supabase SQL Editor. It adds the role-assignment column/table and permissions without touching roster records. `supabase/schema.sql` is for the full initial setup and includes unrelated roster changes.
 
 ## Tests
 
