@@ -1889,6 +1889,7 @@ async function serveStatic(response, pathname) {
     "/supabase.js": ["supabase.js", "text/javascript; charset=utf-8"],
     "/assets/soulcity-logo.png": ["assets/soulcity-logo.png", "image/png"],
     "/assets/saems-seal.png": ["assets/saems-seal.png", "image/png"],
+    "/assets/medical-star.png": ["assets/medical-star.png", "image/png"],
   };
   const entry = files[pathname];
   if (!entry) {
