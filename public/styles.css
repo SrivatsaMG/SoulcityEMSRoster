@@ -7,7 +7,7 @@
   --panel: #10182d;
   --panel-soft: #17213a;
   --page: #0b0e1c;
-  --brand-blue: #45b8ff;
+  --brand-blue: #962318;
   --amber: #e6bc69;
   --red: #e28d82;
   --sans: "DM Sans", sans-serif;
@@ -50,7 +50,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .main-nav { display: flex; align-items: center; gap: 30px; height: 100%; }
 .nav-link { position: relative; display: inline-flex; align-items: center; height: 100%; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 12px; }
 .nav-link:hover, .nav-link.active { color: var(--ink); }
-.nav-link.active::after { position: absolute; bottom: -1px; left: 0; width: 100%; height: 2px; background: linear-gradient(90deg, #39aaff, #13ddc7); content: ""; }
+.nav-link.active::after { position: absolute; bottom: -1px; left: 0; width: 100%; height: 2px; background: linear-gradient(90deg, #962318, #c44a3d); content: ""; }
 .topbar-actions { display: flex; align-items: center; gap: 16px; }
 .access-page { max-width: 1080px; margin: 48px auto 72px; }
 .access-card { margin-top: 18px; border: 1px solid var(--line); border-radius: 14px; background: rgba(16,24,45,.88); overflow: hidden; }
@@ -73,8 +73,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .button:active { transform: translateY(1px); }
 .button-outline { border-color: rgba(117, 153, 222, .32); background: rgba(26, 42, 73, .24); color: var(--ink); }
 .button-outline:hover { border-color: rgba(69, 184, 255, .6); background: rgba(69, 184, 255, .08); }
-.button-primary, .button-discord { background: linear-gradient(105deg, #27aaff 0%, #08d5df 58%, #43df5c 100%); color: #071523; box-shadow: 0 5px 22px rgba(0, 174, 221, .17); }
-.button-primary:hover, .button-discord:hover { background: linear-gradient(105deg, #57bcff 0%, #29e0de 58%, #65ed70 100%); }
+.button-primary, .button-discord { background: #962318; color: #fff5f3; box-shadow: 0 5px 22px rgba(150, 35, 24, .22); }
+.button-primary:hover, .button-discord:hover { background: #b4372b; }
 .button-discord { min-height: 42px; padding: 0 19px; font-size: 11px; }
 .button-hero-outline { border-color: rgba(117, 153, 222, .34); background: rgba(13, 20, 39, .3); color: #e7efff; }
 .button-hero-outline:hover { border-color: rgba(69, 184, 255, .6); background: rgba(69, 184, 255, .08); }
@@ -91,7 +91,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .hashtag-pill { padding: 7px 11px; border: 1px solid rgba(69, 184, 255, .3); border-radius: 999px; background: rgba(38, 133, 216, .12); color: #70c9ff; font: 600 10px var(--sans); letter-spacing: .02em; }
 .hero h1 { margin: 18px 0 12px; font: 800 clamp(42px, 5vw, 60px)/1.04 var(--display); letter-spacing: -.055em; }
 .hero h1 .title-city { color: #f5f7ff; }
-.hero h1 span:not(.title-city):not(.hero-title-sub) { background: linear-gradient(100deg, #52b8ff, #11ddd2 72%, #63e86a); background-clip: text; color: transparent; -webkit-background-clip: text; }
+.hero h1 span:not(.title-city):not(.hero-title-sub) { background: linear-gradient(100deg, #962318, #c44a3d 72%, #962318); background-clip: text; color: transparent; -webkit-background-clip: text; }
 .hero h1 .hero-title-sub { color: #ccd8f0; font-size: .73em; letter-spacing: -.045em; }
 .hero-description { max-width: 540px; margin: 0; color: #bdc9e2; font-size: 13px; line-height: 1.75; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
@@ -144,12 +144,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .roster-table thead { background: #151f37; }
 .roster-table th { height: 40px; padding: 0 12px; color: #91a0c0; font: 500 8px var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
 .roster-table td { height: 57px; padding: 8px 12px; border-top: 1px solid rgba(151, 174, 231, .09); color: #b2c0dc; font-size: 10px; white-space: nowrap; }
-.roster-table tbody tr:not(.group-row):hover { background: rgba(69, 184, 255, .06); }
+.roster-table tbody tr:not(.group-row):hover { background: rgba(150, 35, 24, .09); }
 .roster-table tbody tr.member-row { cursor: pointer; }
 .roster-table .number-cell { width: 45px; padding-left: 17px; color: #5d716b; font: 10px var(--mono); }
 .responder-name { display: flex; align-items: center; gap: 10px; color: #e2ece7; font-weight: 600; }
-.avatar { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; border: 1px solid rgba(69, 184, 255, .24); border-radius: 50%; background: rgba(69, 184, 255, .08); color: #71c9ff; font: 600 9px var(--mono); }
-.department-pill { display: inline-flex; padding: 5px 7px; border: 1px solid rgba(69, 184, 255, .22); border-radius: 3px; background: rgba(69, 184, 255, .08); color: #a7dfff; font: 500 8px var(--mono); }
+.avatar { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; border: 1px solid rgba(150, 35, 24, .42); border-radius: 50%; background: rgba(150, 35, 24, .12); color: #dca39c; font: 600 9px var(--mono); }
+.department-pill { display: inline-flex; padding: 5px 7px; border: 1px solid rgba(150, 35, 24, .38); border-radius: 3px; background: rgba(150, 35, 24, .12); color: #dca39c; font: 500 8px var(--mono); }
 .department-pill.fire { border-color: rgba(230, 188, 105, .17); background: rgba(230, 188, 105, .07); color: #e5c27e; }
 .department-pill.command { border-color: rgba(176, 157, 235, .2); background: rgba(176, 157, 235, .08); color: #c2b4ef; }
 .rank-cell { color: #d0dbd6 !important; }
