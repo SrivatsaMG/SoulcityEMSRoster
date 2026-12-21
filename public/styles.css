@@ -66,6 +66,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .role-card { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #0b1120; }
 .role-card strong { color: var(--ink); }
 .role-card span { color: var(--muted); font-size: 10px; }
+.role-card-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.role-members { display: grid; gap: 4px; }
+.role-members-title { color: var(--muted); font: 500 9px var(--mono); text-transform: uppercase; }
+.role-members ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.role-members li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; padding: 5px 7px; border-radius: 5px; background: rgba(117,153,222,.07); }
+.role-members li strong { font-size: 10px; }
+.role-members li span { font: 9px var(--mono); }
+.role-members .role-no-members { color: var(--dim); font-size: 10px; }
 .column-button { white-space: nowrap; }
 .column-help { color: var(--muted); font-size: 11px; }
 .column-list { display: grid; gap: 7px; margin: 14px 0; }

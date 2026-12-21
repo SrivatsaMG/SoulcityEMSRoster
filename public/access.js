@@ -43,12 +43,14 @@ function setPermissionValues(permissions = {}) {
 
 async function loadUsers() {
   const result = await api("/api/access");
+  accessUsers = result.users || [];
   const body = document.querySelector("#access-list-body");
-  if (!result.users.length) {
+  renderRoles();
+  if (!accessUsers.length) {
     body.innerHTML = '<tr><td colspan="9" class="access-empty">No users have been granted custom access yet.</td></tr>';
     return;
   }
-  body.innerHTML = result.users.map((entry) => `
+  body.innerHTML = accessUsers.map((entry) => `
     <tr>
       <td><strong>${escapeHtml(entry.displayName || entry.discordId)}</strong><br><span class="account-name">${escapeHtml(entry.discordId)}</span></td>
       <td>${roles.map((role) => `<label class="role-row-check"><input type="checkbox" ${(entry.roleIds || []).includes(role.id) ? "checked" : ""} data-user-role="${escapeHtml(role.id)}" data-discord-id="${escapeHtml(entry.discordId)}"> ${escapeHtml(role.name)}</label>`).join("") || "—"}</td>
@@ -74,6 +76,7 @@ async function saveEntry(discordId, displayName, permissions, roleIds = []) {
 }
 
 let roles = [];
+let accessUsers = [];
 
 async function loadRoles() {
   const result = await api("/api/access-roles");
@@ -87,9 +90,13 @@ function renderRoles() {
   if (!list) return;
   list.innerHTML = roles.map((role) => {
     const permissionCount = Object.values(role.permissions || {}).filter(Boolean).length;
+    const members = accessUsers.filter((user) => (user.roleIds || []).includes(role.id));
+    const memberList = members.length
+      ? members.map((user) => `<li><strong>${escapeHtml(user.displayName || user.discordId)}</strong><span>${escapeHtml(user.discordId)}</span></li>`).join("")
+      : '<li class="role-no-members">No users assigned</li>';
     return `<article class="role-card">
-      <strong>${escapeHtml(role.name)}</strong>
-      <span>${permissionCount} permissions</span>
+      <div class="role-card-heading"><strong>${escapeHtml(role.name)}</strong><span>${permissionCount} permissions</span></div>
+      <div class="role-members"><span class="role-members-title">Assigned users (${members.length})</span><ul>${memberList}</ul></div>
       <button class="button button-danger" type="button" data-delete-role="${escapeHtml(role.id)}">Delete role</button>
     </article>`;
   }).join("");
@@ -140,6 +147,7 @@ document.querySelector("#access-list-body").addEventListener("change", async (ev
     const displayName = row.querySelector("strong").textContent;
     await saveEntry(discordId, displayName, permissions, roleIds);
     toast("Permission updated.");
+    await loadUsers();
   } catch (error) {
     toast(error.message, true);
     await loadUsers();
@@ -174,6 +182,7 @@ document.querySelector("#role-form").addEventListener("submit", async (event) =>
     toast("Role created.");
     document.querySelector("#role-form").reset();
     await loadRoles();
+    await loadUsers();
   } catch (error) {
     toast(error.message, true);
   }
@@ -187,6 +196,7 @@ document.querySelector("#role-list").addEventListener("click", async (event) => 
     await api(`/api/access-roles/${encodeURIComponent(button.dataset.deleteRole)}`, { method: "DELETE" });
     toast("Role deleted.");
     await loadRoles();
+    await loadUsers();
   } catch (error) {
     toast(error.message, true);
   }
