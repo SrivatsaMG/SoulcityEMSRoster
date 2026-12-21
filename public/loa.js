@@ -22,7 +22,16 @@ async function api(path, options = {}) {
     ...options,
     headers: { "Content-Type": "application/json", ...headers, ...options.headers },
   });
-  const result = await response.json();
+  const responseText = await response.text();
+  let result = {};
+  if (responseText) {
+    try {
+      result = JSON.parse(responseText);
+    } catch {
+      const detail = responseText.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+      throw new Error(`${path} returned an unexpected response (HTTP ${response.status})${detail ? `: ${detail}` : "."}`);
+    }
+  }
   if (!response.ok) throw new Error(result.error || "Request failed.");
   return result;
 }
