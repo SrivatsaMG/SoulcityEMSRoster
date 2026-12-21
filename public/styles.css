@@ -173,7 +173,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .orbit { position: absolute; border: 1px solid rgba(69, 184, 255, .2); border-radius: 50%; }
 .orbit-one { width: 292px; height: 292px; top: 24px; left: 8px; }
 .orbit-two { width: 214px; height: 214px; top: 63px; left: 47px; border-style: dashed; opacity: .7; }
-.hero-cross { position: absolute; display: grid; place-items: center; top: 103px; left: 101px; width: 110px; height: 110px; border: 1px solid rgba(82, 184, 255, .4); border-radius: 50%; background: radial-gradient(circle, rgba(35, 136, 242, .15), transparent 72%); color: #67d9f4; font: 300 67px/.9 var(--sans); text-shadow: 0 0 35px rgba(44, 178, 255, .45); }
+.hero-emblem { position: absolute; top: 75px; left: 46px; display: grid; width: 220px; height: 190px; place-items: center; }
+.hero-emblem-image { z-index: 1; display: block; width: 190px; height: 150px; object-fit: contain; border-radius: 50%; }
+.hero-orbit { position: absolute; inset: 5px 0; border: 1px solid rgba(196,74,61,.65); border-radius: 50%; animation: hero-orbit 8s linear infinite; }
+.hero-orbit-rocket { position: absolute; top: -15px; left: 50%; display: grid; width: 31px; height: 31px; place-items: center; border: 1px solid rgba(196,74,61,.55); border-radius: 50%; background: #11172a; font-size: 17px; transform: translateX(-50%) rotate(40deg); }
+@keyframes hero-orbit { to { transform: rotate(360deg); } }
 .hero-art-caption { position: absolute; top: 143px; right: 0; color: rgba(106, 199, 255, .86); font: 500 8px/1.5 var(--mono); letter-spacing: .1em; }
 .hero-coordinate { position: absolute; bottom: 22px; left: 14px; color: #7185ad; font: 400 8px var(--mono); letter-spacing: .12em; }
 .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 22px 0 62px; }
@@ -349,7 +353,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .hero-copy { width: 100%; padding: 38px 0; }
   .hero h1 { max-width: 380px; font-size: 41px; }
   .hero-description { max-width: 390px; padding-right: 12px; font-size: 12px; }
-  .hero-art { right: -96px; opacity: .32; }
+  .hero-art { right: -96px; opacity: .45; }
+  .hero-emblem { left: 24px; transform: scale(.86); transform-origin: center; }
   .hero-eyebrow { align-items: flex-start; flex-direction: column; gap: 7px; }
   .hero-actions { gap: 7px; }
   .hero-actions .button { min-height: 37px; padding: 0 12px; font-size: 9px; }
@@ -381,6 +386,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .form-field { font-size: 9px; }
   .dialog-actions .button { padding: 0 9px; font-size: 9px; }
 }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
