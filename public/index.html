@@ -13,10 +13,10 @@
     <link rel="icon" type="image/png" href="/assets/saems-seal.png">
     <link rel="apple-touch-icon" href="/assets/saems-seal.png">
     <title>Soulcity EMS RP — Responder Roster</title>
-    <link rel="stylesheet" href="/styles.css?v=8">
+    <link rel="stylesheet" href="/styles.css?v=9">
     <script src="/supabase.js" defer></script>
     <script src="/config.js" defer></script>
-    <script src="/app.js?v=10" defer></script>
+    <script src="/app.js?v=11" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -138,6 +138,11 @@
           </div>
 
           <div class="active-filters" id="active-filters" aria-live="polite"></div>
+          <div class="bulk-department-move" id="bulk-department-move" hidden>
+            <span id="bulk-selection-count">0 selected</span>
+            <label><span class="visually-hidden">Move selected responders to department</span><select id="bulk-department-target"></select></label>
+            <button class="button button-primary" id="bulk-department-submit" type="button">Move selected</button>
+          </div>
           <div class="table-frame">
             <table class="roster-table">
               <thead>

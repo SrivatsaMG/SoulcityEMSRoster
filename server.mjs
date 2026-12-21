@@ -1810,6 +1810,27 @@ async function handleApi(request, response, url) {
     return true;
   }
 
+  if (url.pathname === "/api/roster/move-department" && request.method === "POST") {
+    requireSameOrigin(request);
+    await requirePermission(request, "edit_roster");
+    const payload = await readJson(request);
+    const ids = Array.isArray(payload.ids) ? [...new Set(payload.ids)] : [];
+    if (!ids.length || ids.length > 200 || ids.some((id) => typeof id !== "string" || !/^[a-zA-Z0-9-]{1,100}$/.test(id))) {
+      throw Object.assign(new Error("Select between 1 and 200 valid roster members to move."), { status: 400 });
+    }
+    const department = typeof payload.department === "string" ? payload.department.trim() : "";
+    const departments = await loadSitePreference("roster_departments", ["EMS", "Medical Command"]);
+    if (!departments.includes(department)) {
+      throw Object.assign(new Error("Choose a currently configured department."), { status: 400 });
+    }
+    const rows = await supabaseRosterRequest("PATCH", { id: `in.(${ids.join(",")})` }, { department });
+    if (rows.length !== ids.length) {
+      throw Object.assign(new Error(`Moved ${rows.length} of ${ids.length} selected members. Refresh the roster and verify their departments.`), { status: 409 });
+    }
+    sendJson(response, 200, { moved: rows.length, department });
+    return true;
+  }
+
   const match = url.pathname.match(/^\/api\/roster\/([a-zA-Z0-9-]+)$/);
   if (match && ["PATCH", "DELETE"].includes(request.method)) {
     requireSameOrigin(request);

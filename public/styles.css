@@ -260,6 +260,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .clear-filters { padding: 0 8px; border: 0; background: transparent; color: var(--brand-blue); cursor: pointer; font-size: 10px; }
 .clear-filters:hover { color: white; }
 .active-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 13px; background: #10182b; }
+.bulk-department-move { display: flex; align-items: center; gap: 10px; padding: 10px 13px; border-top: 1px solid var(--line); background: #10182b; color: var(--muted); font-size: 11px; }
+.bulk-department-move label { min-width: 170px; }
+.bulk-department-move select { width: 100%; min-height: 34px; border: 1px solid var(--line); border-radius: 6px; background: #0b1120; color: var(--ink); padding: 0 8px; }
+.member-select { width: 15px; height: 15px; margin: 0 5px 0 0; vertical-align: middle; accent-color: var(--brand-blue); }
 .filter-tag { padding: 5px 8px; border: 1px solid rgba(69, 184, 255, .24); border-radius: 20px; background: rgba(69, 184, 255, .08); color: #b2dfff; font-size: 9px; }
 .table-frame { position: relative; overflow-x: auto; border: 1px solid var(--line); border-top: 0; background: #0d1426; scrollbar-color: #354567 #0d1426; }
 .roster-table { width: 100%; min-width: 980px; border-collapse: collapse; text-align: left; }

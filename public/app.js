@@ -33,6 +33,7 @@ if (supabaseClient) {
 
 const state = {
   members: [],
+  selectedMemberIds: [],
   canEditRoster: false,
   canDeleteRoster: false,
   isSuperAdmin: false,
@@ -383,7 +384,7 @@ function renderMemberRow(member, index) {
   }).join("");
   return `<tr class="member-row" data-id="${escapeHtml(member.id)}" tabindex="0" aria-label="View ${escapeHtml(member.name)} profile">
     ${cells}
-    ${state.canEditRoster || state.canDeleteRoster ? `<td>${state.canEditRoster ? `<button class="button button-outline manage-button" type="button" data-action="edit" data-id="${escapeHtml(member.id)}">Edit</button>` : ""} ${state.canDeleteRoster ? `<button class="button button-danger manage-button" type="button" data-action="delete" data-id="${escapeHtml(member.id)}">Remove</button>` : ""}</td>` : ""}
+    ${state.canEditRoster || state.canDeleteRoster ? `<td>${state.canEditRoster ? `<input class="member-select" type="checkbox" data-select-member="${escapeHtml(member.id)}" aria-label="Select ${escapeHtml(member.name)}" ${state.selectedMemberIds.includes(member.id) ? "checked" : ""}> <button class="button button-outline manage-button" type="button" data-action="edit" data-id="${escapeHtml(member.id)}">Edit</button>` : ""} ${state.canDeleteRoster ? `<button class="button button-danger manage-button" type="button" data-action="delete" data-id="${escapeHtml(member.id)}">Remove</button>` : ""}</td>` : ""}
   </tr>`;
 }
 
@@ -398,6 +399,7 @@ function renderRoster() {
   if (!members.length) {
     elements.rosterBody.innerHTML = "";
     elements.emptyState.hidden = false;
+    syncBulkDepartmentMove();
     return;
   }
   elements.emptyState.hidden = true;
@@ -420,7 +422,53 @@ function renderRoster() {
     return heading + rows;
   }).join("");
   bindRankGroupDrag();
+  syncBulkDepartmentMove();
 }
+
+function syncBulkDepartmentMove() {
+  const panel = document.querySelector("#bulk-department-move");
+  const target = document.querySelector("#bulk-department-target");
+  const count = document.querySelector("#bulk-selection-count");
+  if (!panel || !target || !count) return;
+  const allowed = state.canEditRoster && state.selectedMemberIds.length > 0;
+  panel.hidden = !allowed;
+  count.textContent = `${state.selectedMemberIds.length} selected`;
+  if (!allowed) return;
+  const previous = target.value;
+  target.innerHTML = state.departments.map((department) => `<option value="${escapeHtml(department)}">Move to ${escapeHtml(department)}</option>`).join("");
+  if (state.departments.includes(previous)) target.value = previous;
+}
+
+document.querySelector("#roster-body").addEventListener("change", (event) => {
+  const checkbox = event.target.closest("[data-select-member]");
+  if (!checkbox) return;
+  const id = checkbox.dataset.selectMember;
+  state.selectedMemberIds = checkbox.checked
+    ? [...new Set([...state.selectedMemberIds, id])]
+    : state.selectedMemberIds.filter((selectedId) => selectedId !== id);
+  syncBulkDepartmentMove();
+});
+
+document.querySelector("#bulk-department-submit").addEventListener("click", async (event) => {
+  if (!state.canEditRoster || !state.selectedMemberIds.length) return;
+  const department = document.querySelector("#bulk-department-target").value;
+  if (!department || !window.confirm(`Move ${state.selectedMemberIds.length} selected responder(s) to ${department}?`)) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const result = await api("/api/roster/move-department", {
+      method: "POST",
+      body: JSON.stringify({ ids: state.selectedMemberIds, department }),
+    });
+    state.selectedMemberIds = [];
+    showToast(`Moved ${result.moved} responder(s) to ${department}.`);
+    await loadRoster();
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
 
 async function saveRankGroupOrder(rankGroupOrder) {
   try {
@@ -937,6 +985,11 @@ document.querySelectorAll("[data-close]").forEach((button) => {
 });
 const rosterBody = document.querySelector("#roster-body");
 if (rosterBody) rosterBody.addEventListener("click", (event) => {
+  const selectCheckbox = event.target.closest("[data-select-member]");
+  if (selectCheckbox) {
+    event.stopPropagation();
+    return;
+  }
   const editButton = event.target.closest("[data-action='edit']");
   if (editButton) {
     event.stopPropagation();
