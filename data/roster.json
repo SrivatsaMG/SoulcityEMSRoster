@@ -28,20 +28,6 @@
     "discordId": ""
   },
   {
-    "id": "responder-003",
-    "name": "Jamie Brooks",
-    "department": "Fire & Rescue",
-    "rank": "Battalion Chief",
-    "rankOrder": 3,
-    "assignment": "Fire Command",
-    "unitId": "FR-10",
-    "status": "Active",
-    "shift": "Day",
-    "certifications": ["ALS", "Fire Rescue"],
-    "joinedAt": "2026-02-14",
-    "discordId": ""
-  },
-  {
     "id": "responder-004",
     "name": "Taylor Nguyen",
     "department": "EMS",
@@ -67,20 +53,6 @@
     "shift": "Night",
     "certifications": ["ALS", "BLS"],
     "joinedAt": "2026-04-12",
-    "discordId": ""
-  },
-  {
-    "id": "responder-006",
-    "name": "Riley Carter",
-    "department": "Fire & Rescue",
-    "rank": "Lieutenant",
-    "rankOrder": 5,
-    "assignment": "Rescue Operations",
-    "unitId": "FR-21",
-    "status": "Active",
-    "shift": "Day",
-    "certifications": ["Fire Rescue", "FTO"],
-    "joinedAt": "2026-04-27",
     "discordId": ""
   },
   {
@@ -123,20 +95,6 @@
     "shift": "Rotating",
     "certifications": ["ALS"],
     "joinedAt": "2026-06-11",
-    "discordId": ""
-  },
-  {
-    "id": "responder-010",
-    "name": "Drew Thompson",
-    "department": "Fire & Rescue",
-    "rank": "Firefighter",
-    "rankOrder": 8,
-    "assignment": "Rescue Operations",
-    "unitId": "FR-32",
-    "status": "Active",
-    "shift": "Day",
-    "certifications": ["Fire Rescue", "BLS"],
-    "joinedAt": "2026-07-08",
     "discordId": ""
   },
   {

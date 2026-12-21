@@ -60,7 +60,7 @@ const docs = {
     kicker: "FIELD REFERENCE / 03",
     title: "Training & qualifications",
     intro: "Qualifications in this directory show roleplay training assignments, not real-world credentials.",
-    items: ["BLS — Basic Life Support roleplay qualification.", "ALS — Advanced Life Support roleplay qualification.", "FTO — Field Training Officer designation.", "Flight and Fire Rescue — specialist response assignments."],
+    items: ["BLS — Basic Life Support roleplay qualification.", "ALS — Advanced Life Support roleplay qualification.", "FTO — Field Training Officer designation.", "Flight — specialist response assignments."],
   },
   joining: {
     kicker: "SOUL CITY ROLEPLAY",
@@ -188,7 +188,6 @@ function initials(name) {
 }
 
 function departmentClass(department) {
-  if (department === "Fire & Rescue") return "fire";
   if (department === "Medical Command") return "command";
   return "";
 }

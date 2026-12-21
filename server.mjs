@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -26,11 +26,15 @@ const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
 const MAX_BODY_BYTES = 64 * 1024;
 const ROLE_CHECK_CACHE_MS = 60 * 1000;
 const VALID_STATUSES = new Set(["Active", "Reserve", "LOA"]);
+const VALID_DEPARTMENTS = new Set(["EMS", "Medical Command"]);
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || "";
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const DISCORD_GUILD_ID = process.env.DISCORD_GUILD_ID || "";
 const DISCORD_ADMIN_ROLE_ID = process.env.DISCORD_ADMIN_ROLE_ID || "";
+const ROSTER_DATA_SOURCE = (process.env.ROSTER_DATA_SOURCE || "supabase").toLowerCase();
+const GOOGLE_SHEET_SYNC_URL = process.env.GOOGLE_SHEET_SYNC_URL || "";
+const GOOGLE_SHEET_SYNC_SECRET = process.env.GOOGLE_SHEET_SYNC_SECRET || "";
 const supabaseOrigin = SUPABASE_URL ? new URL(SUPABASE_URL).origin : "";
 const supabaseAuthEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 const supabaseDatabaseEnabled = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
@@ -78,6 +82,10 @@ export function validateMember(input, { partial = false } = {}) {
 
   if (result.status && !VALID_STATUSES.has(result.status)) {
     throw new Error("status must be Active, Reserve, or LOA.");
+  }
+
+  if (result.department && !VALID_DEPARTMENTS.has(result.department)) {
+    throw new Error("department must be EMS or Medical Command.");
   }
 
   if (input.discordId !== undefined || !partial) {
@@ -379,6 +387,40 @@ async function supabaseRosterRequest(method, filters = {}, body) {
 }
 
 async function loadRoster() {
+  if (ROSTER_DATA_SOURCE === "google_sheet") {
+    if (!GOOGLE_SHEET_SYNC_URL || !GOOGLE_SHEET_SYNC_SECRET) {
+      throw Object.assign(new Error("Google Sheet roster sync is not configured."), { status: 503 });
+    }
+    let url;
+    try {
+      url = new URL(GOOGLE_SHEET_SYNC_URL);
+      url.searchParams.set("secret", GOOGLE_SHEET_SYNC_SECRET);
+    } catch {
+      throw Object.assign(new Error("GOOGLE_SHEET_SYNC_URL is invalid."), { status: 503 });
+    }
+    let response;
+    try {
+      response = await fetch(url, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch (error) {
+      throw Object.assign(new Error("Google Sheet roster is temporarily unavailable."), {
+        status: 503,
+        cause: error,
+      });
+    }
+    if (!response.ok) {
+      throw Object.assign(new Error(`Google Sheet roster request failed (HTTP ${response.status}).`), {
+        status: 503,
+      });
+    }
+    const payload = await response.json();
+    if (!Array.isArray(payload.members)) {
+      throw Object.assign(new Error("Google Sheet returned invalid roster data."), { status: 502 });
+    }
+    return payload.members;
+  }
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("GET", { order: "rank_order.asc" });
     return rows.map(memberFromRow);
@@ -422,6 +464,10 @@ async function changeRoster(mutator) {
 }
 
 async function addRosterMember(member) {
+  if (ROSTER_DATA_SOURCE === "google_sheet") {
+    await googleSheetRosterRequest({ action: "upsert", member });
+    return member;
+  }
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("POST", {}, memberToRow(member));
     if (!rows[0]) throw Object.assign(new Error("Supabase did not return the saved responder."), { status: 503 });
@@ -434,6 +480,14 @@ async function addRosterMember(member) {
 }
 
 async function updateRosterMember(id, patch) {
+  if (ROSTER_DATA_SOURCE === "google_sheet") {
+    const roster = await loadRoster();
+    const existing = roster.find((member) => member.id === id);
+    if (!existing) return null;
+    const updated = { ...existing, ...patch };
+    await googleSheetRosterRequest({ action: "upsert", member: updated });
+    return updated;
+  }
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("PATCH", { id: `eq.${id}` }, memberPatchToRow(patch));
     return rows[0] ? memberFromRow(rows[0]) : null;
@@ -448,6 +502,12 @@ async function updateRosterMember(id, patch) {
 }
 
 async function deleteRosterMember(id) {
+  if (ROSTER_DATA_SOURCE === "google_sheet") {
+    const roster = await loadRoster();
+    if (!roster.some((member) => member.id === id)) return false;
+    await googleSheetRosterRequest({ action: "delete", id });
+    return true;
+  }
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("DELETE", { id: `eq.${id}` });
     return rows.length > 0;
@@ -458,6 +518,67 @@ async function deleteRosterMember(id) {
     roster.splice(index, 1);
     return true;
   });
+}
+
+export function isSheetSyncAuthorized(request, secret = GOOGLE_SHEET_SYNC_SECRET) {
+  if (!secret) return false;
+  const provided = request.headers["x-sheet-sync-secret"];
+  if (typeof provided !== "string") return false;
+  const expected = Buffer.from(secret);
+  const actual = Buffer.from(provided);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+async function googleSheetRosterRequest(payload) {
+  if (!GOOGLE_SHEET_SYNC_URL || !GOOGLE_SHEET_SYNC_SECRET) {
+    throw Object.assign(new Error("Google Sheet roster sync is not configured."), { status: 503 });
+  }
+  let response;
+  try {
+    response = await fetch(GOOGLE_SHEET_SYNC_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Sheet-Sync-Secret": GOOGLE_SHEET_SYNC_SECRET,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch (error) {
+    throw Object.assign(new Error("Google Sheet roster is temporarily unavailable."), {
+      status: 503,
+      cause: error,
+    });
+  }
+  if (!response.ok) {
+    throw Object.assign(new Error(`Google Sheet roster update failed (HTTP ${response.status}).`), {
+      status: 503,
+    });
+  }
+  return response.json().catch(() => ({ ok: true }));
+}
+
+async function syncRosterToSheet() {
+  if (ROSTER_DATA_SOURCE === "google_sheet") return;
+  if (!GOOGLE_SHEET_SYNC_URL || !GOOGLE_SHEET_SYNC_SECRET) return;
+  const roster = await loadRoster();
+  try {
+    const response = await fetch(GOOGLE_SHEET_SYNC_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Sheet-Sync-Secret": GOOGLE_SHEET_SYNC_SECRET,
+      },
+      body: JSON.stringify({ action: "replace", members: roster }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      console.warn(`Google Sheet sync failed (HTTP ${response.status}): ${text}`);
+    }
+  } catch (error) {
+    console.warn("Google Sheet sync is temporarily unavailable.", error);
+  }
 }
 
 function requireSameOrigin(request) {
@@ -498,6 +619,45 @@ async function handleApi(request, response, url) {
   if (request.method === "GET" && url.pathname === "/api/config") {
     sendSupabaseConfig(response);
     return true;
+  }
+
+  if (url.pathname === "/api/sheet-sync" && request.method === "POST") {
+    if (!isSheetSyncAuthorized(request)) {
+      throw Object.assign(new Error("Invalid Google Sheet sync secret."), { status: 401 });
+    }
+    const payload = await readJson(request);
+    if (ROSTER_DATA_SOURCE === "google_sheet") {
+      sendJson(response, 200, { ok: true, source: "google_sheet" });
+      return true;
+    }
+    if (payload.action === "replace") {
+      await syncRosterToSheet();
+      sendJson(response, 200, { ok: true });
+      return true;
+    }
+    if (payload.action === "upsert") {
+      const member = payload.member;
+      if (!member?.id) throw Object.assign(new Error("Sheet member must include an id."), { status: 400 });
+      const existing = (await loadRoster()).find((entry) => entry.id === member.id);
+      if (existing) {
+        const patch = validateMember(member, { partial: true });
+        const updated = await updateRosterMember(member.id, patch);
+        if (!updated) throw Object.assign(new Error("Responder not found."), { status: 404 });
+        sendJson(response, 200, updated);
+      } else {
+        const created = validateMember(member);
+        created.id = member.id;
+        if (!isValidDate(created.joinedAt)) throw Object.assign(new Error("joinedAt must be a valid YYYY-MM-DD date."), { status: 400 });
+        sendJson(response, 201, await addRosterMember(created));
+      }
+      return true;
+    }
+    if (payload.action === "delete") {
+      if (!payload.id) throw Object.assign(new Error("Sheet delete must include an id."), { status: 400 });
+      sendJson(response, 200, { ok: await deleteRosterMember(payload.id) });
+      return true;
+    }
+    throw Object.assign(new Error("Unknown Google Sheet sync action."), { status: 400 });
   }
 
   if (request.method === "GET" && url.pathname === "/api/roster") {
@@ -544,7 +704,9 @@ async function handleApi(request, response, url) {
     if (member.joinedAt && !isValidDate(member.joinedAt)) {
       throw Object.assign(new Error("joinedAt must be a valid YYYY-MM-DD date."), { status: 400 });
     }
-    sendJson(response, 201, await addRosterMember(member));
+    const created = await addRosterMember(member);
+    await syncRosterToSheet();
+    sendJson(response, 201, created);
     return true;
   }
 
@@ -558,6 +720,7 @@ async function handleApi(request, response, url) {
         sendJson(response, 404, { error: "Responder not found." });
         return true;
       }
+      await syncRosterToSheet();
       sendJson(response, 200, { ok: true });
       return true;
     }
@@ -571,6 +734,7 @@ async function handleApi(request, response, url) {
       sendJson(response, 404, { error: "Responder not found." });
       return true;
     }
+    await syncRosterToSheet();
     sendJson(response, 200, updated);
     return true;
   }
@@ -588,10 +752,24 @@ function getPublicBaseUrl() {
   return `http://localhost:${PORT}`;
 }
 
+export function isBrowserSupabaseKey(key) {
+  if (typeof key !== "string" || key.length === 0 || key.startsWith("sb_secret_")) return false;
+  if (key.startsWith("eyJ")) {
+    try {
+      const payload = JSON.parse(Buffer.from(key.split(".")[1], "base64url").toString("utf8"));
+      if (payload.role === "service_role") return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 function sendSupabaseConfig(response) {
+  const browserSupabaseKey = isBrowserSupabaseKey(SUPABASE_ANON_KEY) ? SUPABASE_ANON_KEY : "";
   const config = {
     url: SUPABASE_URL,
-    anonKey: SUPABASE_ANON_KEY,
+    anonKey: browserSupabaseKey,
     redirectUrl: getPublicBaseUrl(),
     roleCheckEnabled: Boolean(DISCORD_GUILD_ID && DISCORD_ADMIN_ROLE_ID),
   };

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   createAppServer,
   discordUserId,
+  isBrowserSupabaseKey,
+  isSheetSyncAuthorized,
   memberFromRow,
   memberHasAdminRole,
   memberToRow,
@@ -32,6 +34,13 @@ test("rejects unknown status values", () => {
   assert.throws(() => validateMember({ ...validMember, status: "On Duty" }), /status must be/);
 });
 
+test("rejects removed Fire & Rescue department", () => {
+  assert.throws(
+    () => validateMember({ ...validMember, department: "Fire & Rescue" }),
+    /department must be EMS or Medical Command/,
+  );
+});
+
 test("validates partial updates without requiring omitted fields", () => {
   assert.deepEqual(validateMember({ status: "LOA" }, { partial: true }), { status: "LOA" });
 });
@@ -57,6 +66,18 @@ test("maps roster fields to and from Supabase column names", () => {
     notes: "Internal note",
   };
   assert.deepEqual(memberFromRow(memberToRow(member)), member);
+});
+
+test("rejects secret Supabase keys for browser configuration", () => {
+  assert.equal(isBrowserSupabaseKey("sb_secret_do-not-expose"), false);
+  assert.equal(isBrowserSupabaseKey("sb_publishable_safe-for-browser"), true);
+  assert.equal(isBrowserSupabaseKey(""), false);
+});
+
+test("requires the exact Google Sheet sync secret", () => {
+  assert.equal(isSheetSyncAuthorized({ headers: { "x-sheet-sync-secret": "sheet-secret" } }, "sheet-secret"), true);
+  assert.equal(isSheetSyncAuthorized({ headers: { "x-sheet-sync-secret": "wrong" } }, "sheet-secret"), false);
+  assert.equal(isSheetSyncAuthorized({ headers: {} }, "sheet-secret"), false);
 });
 
 test("binds Discord role checks to the Supabase user's Discord identity", () => {

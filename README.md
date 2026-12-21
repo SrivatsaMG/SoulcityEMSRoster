@@ -24,6 +24,7 @@ The local JSON starter roster is fictional; replace it with approved community r
 3. Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor if you have not already created the roster table.
 4. Add your production Vercel domain to Supabase **Authentication → URL Configuration → Redirect URLs**. Set `PUBLIC_BASE_URL` in Vercel only if you need to override the production domain Vercel detects.
 5. Redeploy after setting the environment variables.
+   - Use the **publishable/anon** key for `SUPABASE_ANON_KEY`. Never use `sb_secret_*` or a service-role key in this browser variable.
 
 Vercel's filesystem is not persistent, so roster reads and edits require the Supabase database configuration above. Without it, the API returns a configuration error instead of attempting to save changes to temporary serverless storage.
 
@@ -58,6 +59,30 @@ Supabase Storage is not currently needed: the app has no user-uploaded images or
 - `POST /api/roster` — add a responder (authorized Discord role)
 - `PATCH /api/roster/:id` — update a responder (authorized Discord role)
 - `DELETE /api/roster/:id` — remove a responder (authorized Discord role)
+- `POST /api/sheet-sync` — secret-authenticated Google Sheets bridge for roster changes
+
+## Google Sheets two-way sync
+
+The repository includes [scripts/google-sheet-sync.gs](./scripts/google-sheet-sync.gs). It is an Apps Script bridge for the Sheet:
+
+1. Open the Sheet and choose **Extensions → Apps Script**.
+2. Replace the script with the contents of `scripts/google-sheet-sync.gs`.
+3. In Apps Script, open **Project Settings → Script properties** and add:
+   - `ROSTER_SITE_URL` = `https://soulcityemsroster.vercel.app`
+   - `SHEET_SYNC_SECRET` = a long random secret
+   - `ROSTER_TAB` = `Roster`
+4. Deploy **New deployment → Web app**:
+   - Execute as: yourself
+   - Who has access: anyone
+5. Copy the deployed web-app URL into Vercel as `GOOGLE_SHEET_SYNC_URL`.
+6. Set the same random value in Vercel as `GOOGLE_SHEET_SYNC_SECRET`.
+7. Redeploy the website.
+
+Use these exact Sheet headers: `ID`, `Name`, `Department`, `Rank`, `Rank order`, `Assignment`, `Unit ID`, `Status`, `Shift`, `Certifications`, `Joined date`, `Discord ID`, `Notes`.
+
+Set `ROSTER_DATA_SOURCE=google_sheet` to make Google Sheets the only roster source. Supabase may remain configured for Discord sign-in and admin authorization, but it is not used for roster reads or writes.
+
+Edits in the Sheet update the website directly. Website edits update the Sheet. Keep Discord IDs and internal notes restricted by sharing the Sheet only with authorized staff.
 
 ## Tests
 
