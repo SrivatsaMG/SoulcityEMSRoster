@@ -42,6 +42,43 @@ const state = {
   filters: { query: "", department: "", status: "", shift: "", certification: "" },
 };
 
+const rankHierarchy = {
+  "Director": 1,
+  "Assistant Director": 2,
+  "Operations Lead": 3,
+  "Lieutenant": 4,
+  "Senior Doctor": 5,
+  "Doctor": 6,
+  "Attending": 7,
+  "Senior Paramedic": 8,
+  "Lead Paramedic": 9,
+  "Paramedic": 10,
+  "Resident": 11,
+  "EMT": 12,
+};
+
+function normalizeRank(rank) {
+  const text = String(rank || "").trim();
+  if (rankHierarchy[text]) return text;
+  const aliases = {
+    "Chief of EMS": "Director",
+    "Deputy Chief": "Assistant Director",
+    "Operations Lead": "Operations Lead",
+    "Lieutenant": "Lieutenant",
+    "Sr. Doctor": "Senior Doctor",
+    "Senior Doctor": "Senior Doctor",
+    "Doctor": "Doctor",
+    "Attending": "Attending",
+    "Senior Paramedic": "Senior Paramedic",
+    "Sr. Paramedic": "Senior Paramedic",
+    "Lead Paramedic": "Lead Paramedic",
+    "Paramedic": "Paramedic",
+    "Resident": "Resident",
+    "EMT": "EMT",
+  };
+  return aliases[text] || "Paramedic";
+}
+
 const elements = {
   rosterBody: document.querySelector("#roster-body"),
   memberCount: document.querySelector("#member-count"),
@@ -398,8 +435,9 @@ function openEditor(member) {
   document.querySelector("#form-error").hidden = true;
   form.elements.name.value = member?.name || "";
   form.elements.department.value = member?.department || "EMS";
-  form.elements.rank.value = member?.rank || "";
-  form.elements.rankOrder.value = member?.rankOrder || 7;
+  const normalizedRank = normalizeRank(member?.rank);
+  form.elements.rank.value = normalizedRank;
+  form.elements.rankOrder.value = rankHierarchy[normalizedRank] || member?.rankOrder || 10;
   form.elements.assignment.value = member?.assignment || "";
   form.elements.unitId.value = member?.unitId || "";
   form.elements.status.value = member?.status || "Active";
@@ -425,7 +463,8 @@ async function saveMember(event) {
   const id = document.querySelector("#member-id").value;
   const formData = new FormData(form);
   const member = Object.fromEntries(formData.entries());
-  member.rankOrder = Number(member.rankOrder);
+  member.rank = normalizeRank(member.rank);
+  member.rankOrder = rankHierarchy[member.rank];
   member.certifications = member.certifications.split(",").map((item) => item.trim()).filter(Boolean);
   const errorBox = document.querySelector("#form-error");
   errorBox.hidden = true;
@@ -582,7 +621,15 @@ elements.department.addEventListener("change", (event) => setFilter("department"
 elements.status.addEventListener("change", (event) => setFilter("status", event.target.value));
 elements.shift.addEventListener("change", (event) => setFilter("shift", event.target.value));
 elements.certification.addEventListener("change", (event) => setFilter("certification", event.target.value));
-elements.memberForm.addEventListener("submit", saveMember);
+if (elements.memberForm) {
+  elements.memberForm.addEventListener("submit", saveMember);
+  const rankSelect = elements.memberForm.elements.rank;
+  if (rankSelect) rankSelect.addEventListener("change", () => {
+    const rank = normalizeRank(rankSelect.value);
+    rankSelect.value = rank;
+    elements.memberForm.elements.rankOrder.value = rankHierarchy[rank];
+  });
+}
 const deleteButton = document.querySelector("#delete-button");
 if (deleteButton) deleteButton.addEventListener("click", deleteMember);
 document.querySelectorAll("[data-close]").forEach((button) => {

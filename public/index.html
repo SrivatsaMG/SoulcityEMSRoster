@@ -235,8 +235,23 @@
         <div class="form-grid">
           <label class="form-field form-wide">Responder name<input name="name" maxlength="100" required placeholder="e.g. Morgan Hayes"></label>
           <label class="form-field">Department<select name="department" required><option>EMS</option><option>Medical Command</option></select></label>
-          <label class="form-field">Rank<input name="rank" maxlength="100" required placeholder="e.g. Paramedic"></label>
-          <label class="form-field">Rank order<input name="rankOrder" type="number" min="1" max="99" required value="7"></label>
+          <label class="form-field">Rank
+            <select name="rank" required>
+              <option value="Director">Director</option>
+              <option value="Assistant Director">Assistant Director</option>
+              <option value="Operations Lead">Operations Lead</option>
+              <option value="Lieutenant">Lieutenant</option>
+              <option value="Senior Doctor">Senior Doctor</option>
+              <option value="Doctor">Doctor</option>
+              <option value="Attending">Attending</option>
+              <option value="Senior Paramedic">Senior Paramedic</option>
+              <option value="Lead Paramedic">Lead Paramedic</option>
+              <option value="Paramedic">Paramedic</option>
+              <option value="Resident">Resident</option>
+              <option value="EMT">EMT</option>
+            </select>
+          </label>
+          <label class="form-field">Rank order<input name="rankOrder" type="number" min="1" max="12" required value="10" readonly></label>
           <label class="form-field">Assignment<input name="assignment" maxlength="100" required placeholder="Field Operations"></label>
           <label class="form-field">Unit ID<input name="unitId" maxlength="100" required placeholder="MED-31"></label>
           <label class="form-field">Status<select name="status" required><option>Active</option><option>Reserve</option><option>LOA</option></select></label>

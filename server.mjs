@@ -27,6 +27,20 @@ const MAX_BODY_BYTES = 10 * 1024 * 1024;
 const ROLE_CHECK_CACHE_MS = 60 * 1000;
 const VALID_STATUSES = new Set(["Active", "Reserve", "LOA"]);
 const VALID_DEPARTMENTS = new Set(["EMS", "Medical Command"]);
+const RANK_HIERARCHY = Object.freeze({
+  "Director": 1,
+  "Assistant Director": 2,
+  "Operations Lead": 3,
+  "Lieutenant": 4,
+  "Senior Doctor": 5,
+  "Doctor": 6,
+  "Attending": 7,
+  "Senior Paramedic": 8,
+  "Lead Paramedic": 9,
+  "Paramedic": 10,
+  "Resident": 11,
+  "EMT": 12,
+});
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || "";
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
@@ -85,6 +99,13 @@ export function validateMember(input, { partial = false } = {}) {
 
   if (result.department && !VALID_DEPARTMENTS.has(result.department)) {
     throw new Error("department must be EMS or Medical Command.");
+  }
+
+  if (result.rank && !Object.hasOwn(RANK_HIERARCHY, result.rank)) {
+    throw new Error("rank must be a valid approved hierarchy rank.");
+  }
+  if (result.rank) {
+    result.rankOrder = RANK_HIERARCHY[result.rank];
   }
 
   if (input.discordId !== undefined || !partial) {

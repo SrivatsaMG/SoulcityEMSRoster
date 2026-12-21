@@ -36,6 +36,17 @@ test("rejects unknown status values", () => {
   assert.throws(() => validateMember({ ...validMember, status: "On Duty" }), /status must be/);
 });
 
+test("forces approved ranks to their hierarchy order", () => {
+  const director = validateMember({ ...validMember, rank: "Director" });
+  assert.equal(director.rankOrder, 1);
+  const emt = validateMember({ ...validMember, rank: "EMT", rankOrder: 99 });
+  assert.equal(emt.rankOrder, 12);
+  assert.throws(
+    () => validateMember({ ...validMember, rank: "Captain" }),
+    /rank must be a valid approved hierarchy rank/,
+  );
+});
+
 test("rejects removed Fire & Rescue department", () => {
   assert.throws(
     () => validateMember({ ...validMember, department: "Fire & Rescue" }),
