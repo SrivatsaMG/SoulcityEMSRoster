@@ -194,9 +194,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .orbit-one { width: 292px; height: 292px; top: 24px; left: 8px; }
 .orbit-two { width: 214px; height: 214px; top: 63px; left: 47px; border-style: dashed; opacity: .7; }
 .hero-emblem { position: absolute; top: 75px; left: 46px; display: grid; width: 220px; height: 190px; place-items: center; }
-.hero-emblem-image { z-index: 1; display: block; width: 190px; height: 150px; object-fit: contain; border-radius: 50%; }
+.hero-emblem-image { z-index: 1; display: block; width: 150px; height: 150px; object-fit: contain; mix-blend-mode: screen; filter: drop-shadow(0 0 12px rgba(53, 69, 255, .35)); }
 .hero-orbit { position: absolute; inset: 5px 0; border: 1px solid rgba(196,74,61,.65); border-radius: 50%; animation: hero-orbit 8s linear infinite; }
-.hero-orbit-emblem { position: absolute; top: -20px; left: 50%; width: 42px; height: 42px; object-fit: contain; border-radius: 50%; background: #10182d; mix-blend-mode: screen; filter: drop-shadow(0 0 5px rgba(70, 85, 255, .65)); transform: translateX(-50%); }
+.hero-orbit-rocket { position: absolute; top: -16px; left: 50%; display: grid; width: 32px; height: 32px; place-items: center; border: 1px solid rgba(196,74,61,.55); border-radius: 50%; background: #11172a; font-size: 18px; transform: translateX(-50%) rotate(40deg); }
 @keyframes hero-orbit { to { transform: rotate(360deg); } }
 .hero-art-caption { position: absolute; top: 143px; right: 0; color: rgba(106, 199, 255, .86); font: 500 8px/1.5 var(--mono); letter-spacing: .1em; }
 .hero-coordinate { position: absolute; bottom: 22px; left: 14px; color: #7185ad; font: 400 8px var(--mono); letter-spacing: .12em; }
