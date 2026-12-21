@@ -113,6 +113,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .access-form input { width: 100%; height: 40px; border: 1px solid rgba(117,153,222,.28); border-radius: 8px; background: rgba(7,12,26,.55); color: var(--ink); padding: 0 12px; }
 .access-role-assignment { grid-column: 1 / -1; display: grid; gap: 4px; color: var(--muted); font-size: 11px; }
 .access-role-assignment .role-assignment { padding: 0; border: 0; }
+.access-role-assignment .role-assignment label { display: inline-flex; align-items: center; gap: 6px; }
+.access-role-assignment input[type="checkbox"] { width: 16px; min-width: 16px; height: 16px; min-height: 16px; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--brand-blue); }
 .access-empty { color: var(--muted) !important; text-align: center !important; }
 .access-permissions-form { display: flex; flex-wrap: wrap; gap: 18px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .access-permissions-form label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
