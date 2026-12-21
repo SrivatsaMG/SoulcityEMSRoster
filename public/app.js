@@ -101,35 +101,7 @@ const elements = {
   memberDialog: document.querySelector("#member-dialog"),
   memberForm: document.querySelector("#member-form"),
   detailDialog: document.querySelector("#detail-dialog"),
-  docDialog: document.querySelector("#doc-dialog"),
   toast: document.querySelector("#toast"),
-};
-
-const docs = {
-  protocols: {
-    kicker: "FIELD REFERENCE / 01",
-    title: "Response protocols",
-    intro: "A quick reference for roleplay response standards. Department leadership maintains the full in-city handbook.",
-    items: ["Acknowledge dispatch and identify your unit before responding.", "Request scene safety and additional resources when the situation calls for it.", "Treat patients with care, communicate clearly, and document the outcome.", "Respect chain of command and coordinate cross-department responses."],
-  },
-  radio: {
-    kicker: "FIELD REFERENCE / 02",
-    title: "Radio guide",
-    intro: "Keep radio traffic concise and useful for everyone sharing the channel.",
-    items: ["State your unit ID before transmitting.", "Use plain language for urgent information; keep non-urgent updates brief.", "Confirm dispatch instructions and advise when you are available again.", "Keep patient details private and share only what the scene requires."],
-  },
-  training: {
-    kicker: "FIELD REFERENCE / 03",
-    title: "Training & qualifications",
-    intro: "Qualifications in this directory show roleplay training assignments, not real-world credentials.",
-    items: ["BLS — Basic Life Support roleplay qualification.", "ALS — Advanced Life Support roleplay qualification.", "FTO — Field Training Officer designation.", "Flight — specialist response assignments."],
-  },
-  joining: {
-    kicker: "SOUL CITY ROLEPLAY",
-    title: "Interested in joining?",
-    intro: "Soulcity EMS RP is a community roleplay department. Recruitment and training are coordinated in the community Discord.",
-    items: ["Join the Soulcity RP community Discord.", "Read the current department expectations and community rules.", "Apply through the official recruitment channel when applications are open.", "All names and records shown here are fictional roleplay data."],
-  },
 };
 
 function escapeHtml(value) {
@@ -618,13 +590,6 @@ function openColumnEditor() {
   document.querySelector("#column-dialog").showModal();
 }
 
-function showDoc(key) {
-  const doc = docs[key];
-  if (!doc) return;
-  document.querySelector("#doc-content").innerHTML = `<span class="doc-kicker">${escapeHtml(doc.kicker)}</span><h2 id="doc-title">${escapeHtml(doc.title)}</h2><p>${escapeHtml(doc.intro)}</p><ul class="doc-list">${doc.items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`;
-  elements.docDialog.showModal();
-}
-
 function populateMemberPreferences() {
   const departmentSelect = elements.memberForm?.elements.department;
   if (departmentSelect) {
@@ -961,9 +926,6 @@ const deleteButton = document.querySelector("#delete-button");
 if (deleteButton) deleteButton.addEventListener("click", deleteMember);
 document.querySelectorAll("[data-close]").forEach((button) => {
   button.addEventListener("click", () => document.querySelector(`#${button.dataset.close}`).close());
-});
-document.querySelectorAll("[data-doc]").forEach((button) => {
-  button.addEventListener("click", () => showDoc(button.dataset.doc));
 });
 const rosterBody = document.querySelector("#roster-body");
 if (rosterBody) rosterBody.addEventListener("click", (event) => {

@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="/styles.css?v=6">
     <script src="/supabase.js" defer></script>
     <script src="/config.js" defer></script>
-    <script src="/app.js?v=8" defer></script>
+    <script src="/app.js?v=9" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -28,9 +28,6 @@
         </a>
         <nav class="main-nav" aria-label="Main navigation">
           <a class="nav-link active" href="#roster">Roster</a>
-          <button class="nav-link" type="button" data-doc="protocols">Protocols</button>
-          <button class="nav-link" type="button" data-doc="radio">Radio guide</button>
-          <button class="nav-link" type="button" data-doc="training">Training</button>
           <a class="nav-link" id="access-page-button" href="/access.html" hidden>Access control</a>
           <a class="nav-link" id="requests-page-button" href="/requests.html" hidden>Staff requests</a>
         </nav>
@@ -273,11 +270,6 @@
           <button class="button button-primary" id="import-submit" type="submit">Import roster</button>
         </div>
       </form>
-    </dialog>
-
-    <dialog class="detail-dialog doc-dialog" id="doc-dialog" aria-labelledby="doc-title">
-      <div id="doc-content"></div>
-      <button class="dialog-close" type="button" data-close="doc-dialog" aria-label="Close guide">×</button>
     </dialog>
 
     <dialog class="editor-dialog" id="member-dialog" aria-labelledby="editor-title">
