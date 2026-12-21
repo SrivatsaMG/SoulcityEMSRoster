@@ -9,6 +9,7 @@ import {
   memberFromRow,
   memberHasAdminRole,
   memberToRow,
+  parseSamsRoster3Rows,
   validateMember,
 } from "../server.mjs";
 
@@ -40,6 +41,30 @@ test("rejects removed Fire & Rescue department", () => {
     () => validateMember({ ...validMember, department: "Fire & Rescue" }),
     /department must be EMS or Medical Command/,
   );
+});
+
+test("maps SAMS Roster 3.0 rows to the roster model", () => {
+  const rows = [
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    ["", "SAMS", "RANK", "BADGE", "NAME", "TITLES", "STATUS", "", "CID", "CONTACT", "DEPT JOINING DATE", "DUTY", "LAST PROMOTION", "STRIKE", "", "SURGERY", "VET", "PHARMACY", "FORENSICS", "", "SPECIALIZATION", "", "DISCORD ID"],
+    ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "SURGERY", "VET", "PHARMACY", "FORENSICS", "", "SPECIALIZATION", "", "DISCORD ID"],
+    ["Lieutenant", "", "LT-210", "Dr. Nitish Sonthalia", "COMMAND", "Active", "1342", "", "Private", "17/03/2026", "", "13/11/2026", "", "", "", "True", "True", "True", "True", "", "Forensics, General Surgery", "", "rider24_gaming"],
+  ];
+  const [member] = parseSamsRoster3Rows(rows);
+  assert.equal(member.name, "Dr. Nitish Sonthalia");
+  assert.equal(member.department, "EMS");
+  assert.equal(member.rank, "Lieutenant");
+  assert.equal(member.unitId, "LT-210");
+  assert.equal(member.status, "Active");
+  assert.equal(member.joinedAt, "2026-03-17");
+  assert.equal(member.discordId, "rider24_gaming");
+  assert.ok(member.certifications.includes("Surgery"));
+  assert.ok(member.certifications.includes("Forensics"));
 });
 
 test("validates partial updates without requiring omitted fields", () => {

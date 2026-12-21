@@ -608,7 +608,136 @@ function excelSerialToIso(value) {
   return date.toISOString().slice(0, 10);
 }
 
-function parseXlsxRows(buffer) {
+export function parseSamsRoster3Rows(rows) {
+  const normalized = rows.map((row) => row.map((value) => normalizeImportHeader(value)));
+  const headerIndex = normalized.findIndex((row) =>
+    row.includes("badge") && row.includes("name") && row.includes("status"),
+  );
+  if (headerIndex < 0) return null;
+
+  const rankColumn = 0;
+  const badgeColumn = 2;
+  const nameColumn = 3;
+  const titlesColumn = 4;
+  const statusColumn = 5;
+  const joinedColumn = 9;
+  const discordFound = normalized[headerIndex].findIndex((value) => value === "discordid");
+  const discordColumn = discordFound >= 0 ? discordFound : 22;
+  const specializationColumn = 20;
+
+  const rankOrderByName = {
+    director: 1,
+    "asstdirector": 2,
+    "operationlead": 3,
+    lieutenant: 4,
+    "srdocotor": 5,
+    "srdoctor": 5,
+    doctor: 6,
+    attending: 7,
+    "srparamedic": 8,
+    "leadparamedic": 9,
+    paramedic: 10,
+    resident: 11,
+    emt: 12,
+    "emtintern": 13,
+  };
+  const statusValues = new Set(["active", "loa", "spccourse", "inactive"]);
+
+  const subDepartmentColumns = [];
+  for (const index of [15, 16, 17, 18]) subDepartmentColumns.push(index);
+
+  function rankFromBadge(rankText, badge) {
+    const direct = String(rankText || "").trim();
+    if (direct && !/^sams$/i.test(direct) && direct !== badge && !/^\d+(?:\.\d+)?$/.test(direct)) {
+      return direct;
+    }
+    if (/^X-200$/i.test(badge)) return "Director";
+    if (/^X-201$/i.test(badge)) return "Assistant Director";
+    if (/^OL-/i.test(badge)) return "Operation Lead";
+    if (/^LT-/i.test(badge)) return "Lieutenant";
+    if (/^D-/i.test(badge)) return "Doctor";
+    if (/^A-/i.test(badge)) return "Attending";
+    if (/^SP-/i.test(badge)) return "Senior Paramedic";
+    if (/^LP-/i.test(badge)) return "Lead Paramedic";
+    if (/^P-/i.test(badge)) return "Paramedic";
+    if (/^R-/i.test(badge)) return "Resident";
+    if (/^E-/i.test(badge)) return "EMT";
+    if (/^IN-/i.test(badge)) return "EMT Intern";
+    return "Staff";
+  }
+
+  const members = [];
+  for (const row of rows.slice(headerIndex + 1)) {
+    const rankA = String(row[rankColumn] ?? "").trim();
+    const rankB = String(row[1] ?? "").trim();
+    const rank = rankA && /^sams$/i.test(rankA) ? rankB : rankA || rankB;
+    const badge = String(row[badgeColumn] ?? "").trim();
+    const name = String(row[nameColumn] ?? "").trim();
+    if (!name || /^vacant$/i.test(name) || /^\d+(?:\.\d+)?$/.test(name)) continue;
+    const finalRank = rankFromBadge(rank, badge);
+
+    const rawStatus = normalizeImportHeader(row[statusColumn]);
+    let status = "Active";
+    if (rawStatus === "loa") status = "LOA";
+    else if (rawStatus === "inactive") status = "LOA";
+    else if (rawStatus === "spccourse") status = "Reserve";
+    else if (rawStatus === "active") status = "Active";
+    else if (statusValues.has(rawStatus)) status = "Active";
+
+    const joinedRaw = joinedColumn >= 0 ? String(row[joinedColumn] ?? "").trim() : "";
+    let joinedAt = normalizeRosterDate(joinedRaw);
+    if (!joinedAt) joinedAt = new Date().toISOString().slice(0, 10);
+
+    const certifications = subDepartmentColumns
+      .filter((column) => /^(true|1)$/i.test(String(row[column] ?? "").trim()))
+      .map((column) => ["Surgery", "Vet", "Pharmacy", "Forensics"][subDepartmentColumns.indexOf(column)])
+      .filter(Boolean);
+    const specialization = specializationColumn >= 0
+      ? String(row[specializationColumn] ?? "").trim()
+      : "";
+    if (specialization && !/^\d+(?:\.\d+)?$/.test(specialization)) {
+      certifications.push(...specialization.split(/[,/]/).map((item) => item.trim()).filter(Boolean));
+    }
+
+    const rankKey = normalizeImportHeader(finalRank);
+    const rankOrder = rankOrderByName[rankKey] || 20;
+    const title = titlesColumn >= 0 ? String(row[titlesColumn] ?? "").trim() : "";
+    const discordId = discordColumn >= 0 ? String(row[discordColumn] ?? "").trim().slice(0, 32) : "";
+
+    const member = {
+      id: randomUUID(),
+      name,
+      department: "EMS",
+      rank: finalRank,
+      rankOrder,
+      assignment: title || "SAMS",
+      unitId: badge,
+      status,
+      shift: "Rotating",
+      certifications: [...new Set(certifications)].slice(0, 20),
+      joinedAt,
+      discordId,
+      notes: "",
+    };
+    members.push(validateMember(member));
+  }
+  return members;
+}
+
+function normalizeRosterDate(value) {
+  const text = String(value ?? "").trim();
+  if (!text || text === "-") return "";
+  if (/^\d{4}-\d{2}-\d{2}(?:[ T].*)?$/.test(text)) return text.slice(0, 10);
+  if (/^\d{2}[/-]\d{2}[/-]\d{4}$/.test(text)) {
+    const [day, month, year] = text.split(/[/-]/);
+    return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+  }
+  const excelDate = excelSerialToIso(text);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(excelDate)) return excelDate;
+  return "";
+}
+
+export function parseXlsxRows(buffer, sheetName) {
   let archive;
   try {
     archive = unzipSync(new Uint8Array(buffer));
@@ -626,7 +755,19 @@ function parseXlsxRows(buffer) {
 
   const workbookXml = readXml("xl/workbook.xml");
   const relationshipXml = readXml("xl/_rels/workbook.xml.rels");
-  const firstSheet = workbookXml.match(/<sheet\b[^>]*r:id="([^"]+)"/i);
+  const sheets = [...workbookXml.matchAll(/<sheet\b([^>]*)>/gi)].map((match) => {
+    const attributes = match[1];
+    return {
+      name: decodeXml(attributes.match(/\bname="([^"]+)"/i)?.[1] || ""),
+      relationshipId: attributes.match(/\br:id="([^"]+)"/i)?.[1] || "",
+    };
+  });
+  const selectedSheet = sheetName
+    ? sheets.find((sheet) => sheet.name === sheetName) || sheets.find((sheet) => sheet.name.toLowerCase().includes("roster 3"))
+    : sheets[0];
+  const firstSheet = selectedSheet
+    ? { 1: selectedSheet.relationshipId }
+    : null;
   let sheetPath = "xl/worksheets/sheet1.xml";
   if (firstSheet) {
     const relationshipId = firstSheet[1];
@@ -682,7 +823,7 @@ function importText(value) {
   return String(value).trim();
 }
 
-async function parseRosterImport(fileName, base64) {
+export async function parseRosterImport(fileName, base64) {
   let buffer;
   try {
     buffer = Buffer.from(base64, "base64");
@@ -697,10 +838,15 @@ async function parseRosterImport(fileName, base64) {
   if (/\.csv$/i.test(fileName)) {
     rows = parseCsvRows(buffer.toString("utf8"));
   } else {
-    rows = parseXlsxRows(buffer);
+    rows = parseXlsxRows(buffer, "SAMS Roster 3.0");
   }
   if (rows.length < 2) {
     throw Object.assign(new Error("The spreadsheet must contain a header row and at least one responder."), { status: 400 });
+  }
+
+  if (!/\.csv$/i.test(fileName)) {
+    const samsMembers = parseSamsRoster3Rows(rows);
+    if (samsMembers) return samsMembers;
   }
 
   const headerAliases = {
