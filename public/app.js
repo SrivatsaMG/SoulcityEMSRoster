@@ -1,5 +1,17 @@
 const config = window.SOULCITY_CONFIG || {};
-const supabaseClient = config.url && config.anonKey && window.supabase?.createClient
+function isBrowserSupabaseKey(key) {
+  if (typeof key !== "string" || key.length === 0 || key.startsWith("sb_secret_")) return false;
+  if (key.startsWith("eyJ")) {
+    try {
+      const payload = JSON.parse(atob(key.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      if (payload.role === "service_role") return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+const supabaseClient = config.url && isBrowserSupabaseKey(config.anonKey) && window.supabase?.createClient
   ? window.supabase.createClient(config.url, config.anonKey)
   : null;
 let discordProviderToken = sessionStorage.getItem("soulcity_discord_provider_token") || "";
@@ -12,6 +24,9 @@ if (supabaseClient) {
     } else if (event === "SIGNED_OUT") {
       discordProviderToken = "";
       sessionStorage.removeItem("soulcity_discord_provider_token");
+    }
+    if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "TOKEN_REFRESHED") {
+      loadRoster();
     }
   });
 }
@@ -137,6 +152,7 @@ function renderSummary(summary) {
 function renderAuth(user) {
   const login = document.querySelector("#login-button");
   const logout = document.querySelector("#logout-button");
+  const account = document.querySelector("#account-name");
   const add = document.querySelector("#add-button");
   const canSignIn = user.discordEnabled && Boolean(supabaseClient);
   login.hidden = user.authenticated;
@@ -149,6 +165,8 @@ function renderAuth(user) {
       : "Set SUPABASE_URL and SUPABASE_ANON_KEY in Vercel and enable the Discord provider in Supabase Auth.";
   logout.hidden = !user.authenticated;
   logout.title = user.username ? `Signed in as ${user.username}` : "Sign out";
+  account.hidden = !user.authenticated;
+  account.textContent = user.username ? `Signed in as ${user.username}` : "";
   add.hidden = !state.isAdmin;
   document.querySelector(".manage-heading").hidden = !state.isAdmin;
 }
@@ -417,5 +435,13 @@ document.addEventListener("keydown", (event) => {
     elements.search.focus();
   }
 });
+
+const oauthError = new URLSearchParams(window.location.search).get("error_description")
+  || new URLSearchParams(window.location.hash.slice(1)).get("error_description");
+if (oauthError) {
+  showToast(decodeURIComponent(oauthError.replace(/\+/g, " ")), true);
+  const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+  window.history.replaceState({}, document.title, cleanUrl);
+}
 
 loadRoster();
