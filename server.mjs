@@ -34,7 +34,7 @@ const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const DISCORD_GUILD_ID = process.env.DISCORD_GUILD_ID || "";
 const DISCORD_ADMIN_ROLE_ID = process.env.DISCORD_ADMIN_ROLE_ID || "";
 const SUPER_ADMIN_DISCORD_ID = process.env.SUPER_ADMIN_DISCORD_ID || "1102116373703954513";
-const ROSTER_DATA_SOURCE = (process.env.ROSTER_DATA_SOURCE || "supabase").toLowerCase();
+const ROSTER_DATA_SOURCE = (process.env.ROSTER_DATA_SOURCE || "google_sheet").toLowerCase();
 const GOOGLE_SHEET_SYNC_URL = process.env.GOOGLE_SHEET_SYNC_URL || "";
 const GOOGLE_SHEET_SYNC_SECRET = process.env.GOOGLE_SHEET_SYNC_SECRET || "";
 const supabaseOrigin = SUPABASE_URL ? new URL(SUPABASE_URL).origin : "";
@@ -417,6 +417,12 @@ async function supabaseRosterRequest(method, filters = {}, body) {
   }
   if (!response.ok) {
     console.error(`Supabase roster request failed (HTTP ${response.status}).`);
+    if (response.status === 401) {
+      throw Object.assign(
+        new Error("Supabase rejected the service-role key. Replace SUPABASE_SERVICE_ROLE_KEY in Vercel, then redeploy."),
+        { status: 503 },
+      );
+    }
     throw Object.assign(new Error(`Supabase roster request failed (HTTP ${response.status}).`), {
       status: 503,
     });
@@ -481,6 +487,12 @@ async function supabaseAccessRequest(method, filters = {}, body) {
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) {
+    if (response.status === 401) {
+      throw Object.assign(
+        new Error("Supabase rejected the service-role key. Replace SUPABASE_SERVICE_ROLE_KEY in Vercel, then redeploy."),
+        { status: 503 },
+      );
+    }
     throw Object.assign(new Error(`Access permission request failed (HTTP ${response.status}).`), { status: 503 });
   }
   const text = await response.text();
@@ -830,7 +842,11 @@ async function handleApi(request, response, url) {
         || "",
       discordEnabled: supabaseAuthEnabled,
       roleCheckEnabled: Boolean(DISCORD_GUILD_ID && DISCORD_ADMIN_ROLE_ID),
-      storageBackend: supabaseDatabaseEnabled ? "supabase" : "local",
+      storageBackend: ROSTER_DATA_SOURCE === "google_sheet"
+        ? "google_sheet"
+        : supabaseDatabaseEnabled
+          ? "supabase"
+          : "local",
     });
     return true;
   }
