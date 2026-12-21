@@ -195,6 +195,10 @@ async function hasPermission(user, permission, providerToken = "") {
   const entries = await loadAccessEntries();
   const entry = entries.find((item) => item.discordId === discordId);
   if (entry?.permissions?.[permission]) return true;
+  if (entry?.roleIds?.length) {
+    const roles = await loadRoles();
+    if (roles.some((role) => entry.roleIds.includes(role.id) && role.permissions?.[permission])) return true;
+  }
   if (permission === "edit_roster" || permission === "delete_roster" || permission === "view_internal_notes") {
     return await hasAdminRole(user, providerToken);
   }
@@ -462,6 +466,7 @@ function accessRowToEntry(row) {
   return {
     discordId: row.discord_id,
     displayName: row.display_name || "",
+    roleIds: Array.isArray(row.role_ids) ? row.role_ids : [],
     permissions: Object.fromEntries(
       ACCESS_PERMISSION_KEYS.map((key) => [key, Boolean(row[key])]),
     ),
@@ -479,6 +484,7 @@ function accessEntryToRow(entry) {
     manage_roster_layout: Boolean(permissions.manage_roster_layout),
     sync_google_sheet: Boolean(permissions.sync_google_sheet),
     view_internal_notes: Boolean(permissions.view_internal_notes),
+    role_ids: Array.isArray(entry.roleIds) ? entry.roleIds : [],
   };
 }
 
@@ -517,6 +523,42 @@ async function supabaseAccessRequest(method, filters = {}, body) {
   }
   const text = await response.text();
   return text ? JSON.parse(text) : [];
+}
+
+async function supabaseRoleRequest(method, filters = {}, body) {
+  if (!supabaseDatabaseEnabled) {
+    throw Object.assign(new Error("Supabase database is not configured for access roles."), { status: 503 });
+  }
+  const url = new URL(`${SUPABASE_URL}/rest/v1/access_roles`);
+  url.searchParams.set("select", "*");
+  for (const [key, value] of Object.entries(filters)) url.searchParams.set(key, value);
+  const headers = {
+    apikey: SUPABASE_SERVICE_ROLE_KEY,
+    Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+    Accept: "application/json",
+  };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (method !== "GET") headers.Prefer = "resolution=merge-duplicates,return=representation";
+  const response = await fetch(url, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error(`Access role request failed (HTTP ${response.status}).`), { status: 503 });
+  }
+  const text = await response.text();
+  return text ? JSON.parse(text) : [];
+}
+
+async function loadRoles() {
+  const rows = await supabaseRoleRequest("GET");
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    permissions: row.permissions || {},
+  }));
 }
 
 async function loadRosterLayout() {
@@ -1087,6 +1129,43 @@ async function handleApi(request, response, url) {
     return true;
   }
 
+  if (url.pathname === "/api/access-roles" && ["GET", "POST"].includes(request.method)) {
+    await requireSuperAdmin(request);
+    if (request.method === "GET") {
+      sendJson(response, 200, { roles: await loadRoles() });
+      return true;
+    }
+    const payload = await readJson(request);
+    const name = String(payload.name || "").trim();
+    if (!name || name.length > 100) {
+      throw Object.assign(new Error("Role name must be between 1 and 100 characters."), { status: 400 });
+    }
+    if (!payload.permissions || typeof payload.permissions !== "object" || Array.isArray(payload.permissions)) {
+      throw Object.assign(new Error("Role permissions must be an object."), { status: 400 });
+    }
+    const permissions = Object.fromEntries(
+      ACCESS_PERMISSION_KEYS.map((key) => [key, Boolean(payload.permissions[key])]),
+    );
+    const id = payload.id && /^[a-zA-Z0-9_-]{1,100}$/.test(payload.id)
+      ? payload.id
+      : randomUUID();
+    const rows = await supabaseRoleRequest("POST", { on_conflict: "id" }, {
+      id,
+      name,
+      permissions,
+    });
+    sendJson(response, payload.id ? 200 : 201, rows[0] ? { id: rows[0].id, name: rows[0].name, permissions: rows[0].permissions || {} } : { id, name, permissions });
+    return true;
+  }
+
+  const roleMatch = url.pathname.match(/^\/api\/access-roles\/([a-zA-Z0-9_-]+)$/);
+  if (roleMatch && request.method === "DELETE") {
+    await requireSuperAdmin(request);
+    await supabaseRoleRequest("DELETE", { id: `eq.${roleMatch[1]}` });
+    sendJson(response, 200, { ok: true });
+    return true;
+  }
+
   if (request.method === "GET" && url.pathname === "/api/roster-layout") {
     sendJson(response, 200, await loadRosterLayout());
     return true;
@@ -1237,6 +1316,9 @@ async function handleApi(request, response, url) {
     const entry = {
       discordId,
       displayName: payload.displayName.trim(),
+      roleIds: Array.isArray(payload.roleIds)
+        ? [...new Set(payload.roleIds.filter((roleId) => typeof roleId === "string"))]
+        : [],
       permissions: Object.fromEntries(
         ACCESS_PERMISSION_KEYS.map((key) => [key, Boolean(payload.permissions[key])]),
       ),

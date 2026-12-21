@@ -47,6 +47,7 @@ async function loadUsers() {
   body.innerHTML = result.users.map((entry) => `
     <tr>
       <td><strong>${escapeHtml(entry.displayName || entry.discordId)}</strong><br><span class="account-name">${escapeHtml(entry.discordId)}</span></td>
+      <td>${roles.map((role) => `<label class="role-row-check"><input type="checkbox" ${(entry.roleIds || []).includes(role.id) ? "checked" : ""} data-user-role="${escapeHtml(role.id)}" data-discord-id="${escapeHtml(entry.discordId)}"> ${escapeHtml(role.name)}</label>`).join("") || "—"}</td>
       ${["edit_roster", "delete_roster", "manage_staff_roles", "manage_roster_layout", "sync_google_sheet", "view_internal_notes"].map((key) =>
         `<td><input type="checkbox" ${entry.permissions[key] ? "checked" : ""} data-user-permission="${escapeHtml(key)}" data-discord-id="${escapeHtml(entry.discordId)}"></td>`
       ).join("")}
@@ -61,11 +62,41 @@ function escapeHtml(value) {
   })[character]);
 }
 
-async function saveEntry(discordId, displayName, permissions) {
+async function saveEntry(discordId, displayName, permissions, roleIds = []) {
   await api(`/api/access/${encodeURIComponent(discordId)}`, {
     method: "PUT",
-    body: JSON.stringify({ displayName, permissions }),
+    body: JSON.stringify({ displayName, permissions, roleIds }),
   });
+}
+
+let roles = [];
+
+async function loadRoles() {
+  const result = await api("/api/access-roles");
+  roles = result.roles || [];
+  renderRoles();
+  renderRoleAssignment();
+}
+
+function renderRoles() {
+  const list = document.querySelector("#role-list");
+  if (!list) return;
+  list.innerHTML = roles.map((role) => {
+    const permissionCount = Object.values(role.permissions || {}).filter(Boolean).length;
+    return `<article class="role-card">
+      <strong>${escapeHtml(role.name)}</strong>
+      <span>${permissionCount} permissions</span>
+      <button class="button button-danger" type="button" data-delete-role="${escapeHtml(role.id)}">Delete role</button>
+    </article>`;
+  }).join("");
+}
+
+function renderRoleAssignment(selectedRoleIds = []) {
+  const container = document.querySelector("#role-assignment");
+  if (!container) return;
+  container.innerHTML = roles.map((role) => `
+    <label><input type="checkbox" value="${escapeHtml(role.id)}" ${selectedRoleIds.includes(role.id) ? "checked" : ""}> ${escapeHtml(role.name)}</label>
+  `).join("");
 }
 
 document.querySelector("#access-form").addEventListener("submit", async (event) => {
@@ -88,17 +119,20 @@ document.querySelector("#access-form").addEventListener("submit", async (event) 
 });
 
 document.querySelector("#access-list-body").addEventListener("change", async (event) => {
-  const checkbox = event.target.closest("[data-user-permission]");
-  if (!checkbox) return;
+  const permissionCheckbox = event.target.closest("[data-user-permission]");
+  const roleCheckbox = event.target.closest("[data-user-role]");
+  if (!permissionCheckbox && !roleCheckbox) return;
   try {
+    const checkbox = permissionCheckbox || roleCheckbox;
     const discordId = checkbox.dataset.discordId;
     const row = checkbox.closest("tr");
     const permissions = {};
     row.querySelectorAll("[data-user-permission]").forEach((input) => {
       permissions[input.dataset.userPermission] = input.checked;
     });
+    const roleIds = [...row.querySelectorAll("[data-user-role]:checked")].map((input) => input.dataset.userRole);
     const displayName = row.querySelector("strong").textContent;
-    await saveEntry(discordId, displayName, permissions);
+    await saveEntry(discordId, displayName, permissions, roleIds);
     toast("Permission updated.");
   } catch (error) {
     toast(error.message, true);
@@ -114,6 +148,39 @@ document.querySelector("#access-list-body").addEventListener("click", async (eve
     await api(`/api/access/${encodeURIComponent(button.dataset.removeUser)}`, { method: "DELETE" });
     toast("Access removed.");
     await loadUsers();
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+
+document.querySelector("#role-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = document.querySelector("#role-name").value.trim();
+  if (!name) return;
+  const permissions = Object.fromEntries(
+    [...document.querySelectorAll("#role-permissions input")].map((input) => [input.value, input.checked]),
+  );
+  try {
+    await api("/api/access-roles", {
+      method: "POST",
+      body: JSON.stringify({ name, permissions }),
+    });
+    toast("Role created.");
+    document.querySelector("#role-form").reset();
+    await loadRoles();
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+
+document.querySelector("#role-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-delete-role]");
+  if (!button) return;
+  if (!window.confirm("Delete this role? Users assigned to it will lose inherited permissions.")) return;
+  try {
+    await api(`/api/access-roles/${encodeURIComponent(button.dataset.deleteRole)}`, { method: "DELETE" });
+    toast("Role deleted.");
+    await loadRoles();
   } catch (error) {
     toast(error.message, true);
   }
@@ -143,6 +210,7 @@ async function initialize() {
     }
     document.querySelector("#access-account").textContent = `Super admin · ${me.username}`;
     document.querySelector("#access-signout").hidden = false;
+    await loadRoles();
     await loadUsers();
   } catch (error) {
     toast(error.message, true);

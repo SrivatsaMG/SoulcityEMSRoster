@@ -53,6 +53,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .nav-link.active::after { position: absolute; bottom: -1px; left: 0; width: 100%; height: 2px; background: linear-gradient(90deg, #962318, #c44a3d); content: ""; }
 .topbar-actions { display: flex; align-items: center; gap: 16px; }
 .access-page { max-width: 1080px; margin: 48px auto 72px; }
+.role-form { display: grid; grid-template-columns: minmax(180px, 260px) 1fr auto; gap: 12px; align-items: center; padding: 18px; border-bottom: 1px solid var(--line); }
+.role-form label { display: grid; gap: 7px; color: var(--muted); font-size: 11px; }
+.role-form input[type="text"], .role-form input:not([type]) { height: 40px; border: 1px solid rgba(117,153,222,.28); border-radius: 8px; background: rgba(7,12,26,.55); color: var(--ink); padding: 0 12px; }
+.role-permissions { display: flex; flex-wrap: wrap; gap: 10px; }
+.role-permissions label { display: inline-flex !important; grid-template-columns: none; align-items: center; gap: 6px; }
+.role-permissions input { width: 16px; height: 16px; accent-color: #962318; }
+.role-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding: 18px; border-bottom: 1px solid var(--line); }
+.role-assignment { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.role-row-check { display: flex; align-items: center; gap: 5px; margin: 3px 0; color: var(--muted); font-size: 9px; }
+.role-row-check input { width: 13px; height: 13px; accent-color: #962318; }
+.role-card { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #0b1120; }
+.role-card strong { color: var(--ink); }
+.role-card span { color: var(--muted); font-size: 10px; }
 .column-button { white-space: nowrap; }
 .column-help { color: var(--muted); font-size: 11px; }
 .column-list { display: grid; gap: 7px; margin: 14px 0; }

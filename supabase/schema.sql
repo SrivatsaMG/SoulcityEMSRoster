@@ -56,3 +56,18 @@ create table if not exists public.site_preferences (
 alter table public.site_preferences enable row level security;
 revoke all on public.site_preferences from anon, authenticated;
 grant all on public.site_preferences to service_role;
+
+create table if not exists public.access_roles (
+  id text primary key,
+  name text not null unique,
+  permissions jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.access_roles enable row level security;
+revoke all on public.access_roles from anon, authenticated;
+grant all on public.access_roles to service_role;
+
+alter table public.access_permissions
+  add column if not exists role_ids text[] not null default '{}';

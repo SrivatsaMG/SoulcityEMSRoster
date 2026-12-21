@@ -33,6 +33,21 @@
         <p>Grant individual Discord users specific roster permissions.</p>
 
         <section class="access-card">
+          <form class="role-form" id="role-form">
+            <label>Role name
+              <input id="role-name" maxlength="100" required placeholder="e.g. Roster Editor">
+            </label>
+            <div class="role-permissions" id="role-permissions">
+              <label><input type="checkbox" value="edit_roster"> Edit roster</label>
+              <label><input type="checkbox" value="delete_roster"> Delete entries</label>
+              <label><input type="checkbox" value="manage_staff_roles"> Manage staff roles</label>
+              <label><input type="checkbox" value="manage_roster_layout"> Arrange columns</label>
+              <label><input type="checkbox" value="sync_google_sheet"> Sync Google Sheet</label>
+              <label><input type="checkbox" value="view_internal_notes"> View internal notes</label>
+            </div>
+            <button class="button button-primary" type="submit">Create role</button>
+          </form>
+          <div class="role-list" id="role-list"></div>
           <form class="access-form" id="access-form">
             <label>Discord numeric user ID
               <input id="access-discord-id" inputmode="numeric" maxlength="32" pattern="[0-9]+" required placeholder="1102116373703954513">
@@ -57,6 +72,7 @@
             <thead>
               <tr>
                 <th>User</th>
+                <th>Roles</th>
                 <th>Edit</th>
                 <th>Delete</th>
                 <th>Roles</th>
