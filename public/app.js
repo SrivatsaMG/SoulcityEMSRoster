@@ -128,6 +128,7 @@ async function loadRoster() {
     state.isAdmin = user.isAdmin;
     state.isSuperAdmin = user.isSuperAdmin;
     state.permissions = user.permissions || [];
+    document.querySelector("#access-page-button").hidden = !user.isSuperAdmin;
     state.username = user.username;
     renderAuth(user);
 

@@ -21,6 +21,7 @@ try {
 
 const PUBLIC_DIR = path.join(ROOT, "public");
 const DATA_FILE = path.resolve(ROOT, process.env.ROSTER_FILE || "data/roster.json");
+const ACCESS_FILE = path.resolve(ROOT, process.env.ACCESS_FILE || "data/access.json");
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
 const MAX_BODY_BYTES = 64 * 1024;
@@ -166,6 +167,36 @@ export function discordUserId(user) {
 
 export function isSuperAdmin(user, superAdminDiscordId = SUPER_ADMIN_DISCORD_ID) {
   return Boolean(superAdminDiscordId && discordUserId(user) === superAdminDiscordId);
+}
+
+async function hasPermission(user, permission, providerToken = "") {
+  if (!user) return false;
+  if (isSuperAdmin(user)) return true;
+  const discordId = discordUserId(user);
+  if (!discordId) return false;
+  const entries = await loadAccessEntries();
+  const entry = entries.find((item) => item.discordId === discordId);
+  if (entry?.permissions?.[permission]) return true;
+  if (permission === "edit_roster" || permission === "delete_roster" || permission === "view_internal_notes") {
+    return await hasAdminRole(user, providerToken);
+  }
+  return false;
+}
+
+async function requirePermission(request, permission) {
+  const user = await authenticateUser(request);
+  if (!await hasPermission(user, permission, getDiscordProviderToken(request))) {
+    throw Object.assign(new Error("Your Discord account does not have permission for this action."), { status: 403 });
+  }
+  return user;
+}
+
+async function requireSuperAdmin(request) {
+  const user = await authenticateUser(request);
+  if (!isSuperAdmin(user)) {
+    throw Object.assign(new Error("Only the super administrator can manage access."), { status: 403 });
+  }
+  return user;
 }
 
 async function hasAdminRole(user, providerToken) {
@@ -392,6 +423,88 @@ async function supabaseRosterRequest(method, filters = {}, body) {
   }
   const text = await response.text();
   return text ? JSON.parse(text) : [];
+}
+
+const ACCESS_PERMISSION_KEYS = [
+  "edit_roster",
+  "delete_roster",
+  "manage_staff_roles",
+  "sync_google_sheet",
+  "view_internal_notes",
+];
+
+function accessRowToEntry(row) {
+  return {
+    discordId: row.discord_id,
+    displayName: row.display_name || "",
+    permissions: Object.fromEntries(
+      ACCESS_PERMISSION_KEYS.map((key) => [key, Boolean(row[key])]),
+    ),
+  };
+}
+
+function accessEntryToRow(entry) {
+  const permissions = entry.permissions || {};
+  return {
+    discord_id: entry.discordId,
+    display_name: entry.displayName || "",
+    edit_roster: Boolean(permissions.edit_roster),
+    delete_roster: Boolean(permissions.delete_roster),
+    manage_staff_roles: Boolean(permissions.manage_staff_roles),
+    sync_google_sheet: Boolean(permissions.sync_google_sheet),
+    view_internal_notes: Boolean(permissions.view_internal_notes),
+  };
+}
+
+async function supabaseAccessRequest(method, filters = {}, body) {
+  if (!supabaseDatabaseEnabled) {
+    throw Object.assign(new Error("Supabase database is not configured for access permissions."), { status: 503 });
+  }
+  const url = new URL(`${SUPABASE_URL}/rest/v1/access_permissions`);
+  url.searchParams.set("select", "*");
+  for (const [key, value] of Object.entries(filters)) url.searchParams.set(key, value);
+  const headers = {
+    apikey: SUPABASE_SERVICE_ROLE_KEY,
+    Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+    Accept: "application/json",
+  };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (method !== "GET") {
+    headers.Prefer = filters.on_conflict
+      ? "resolution=merge-duplicates,return=representation"
+      : "return=representation";
+  }
+  const response = await fetch(url, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error(`Access permission request failed (HTTP ${response.status}).`), { status: 503 });
+  }
+  const text = await response.text();
+  return text ? JSON.parse(text) : [];
+}
+
+async function loadAccessEntries() {
+  if (supabaseDatabaseEnabled) {
+    const rows = await supabaseAccessRequest("GET");
+    return rows.map(accessRowToEntry);
+  }
+  try {
+    const data = await readFile(ACCESS_FILE, "utf8");
+    const entries = JSON.parse(data);
+    return Array.isArray(entries) ? entries : [];
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+async function saveAccessEntries(entries) {
+  await mkdir(path.dirname(ACCESS_FILE), { recursive: true });
+  await writeFile(ACCESS_FILE, `${JSON.stringify(entries, null, 2)}\n`);
 }
 
 async function loadRoster() {
@@ -672,8 +785,10 @@ async function handleApi(request, response, url) {
     const roster = await loadRoster();
     const user = await authenticateUser(request);
     const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
+    const canViewInternal = isAdmin
+      || await hasPermission(user, "view_internal_notes", getDiscordProviderToken(request));
     sendJson(response, 200, {
-      members: isAdmin
+      members: canViewInternal
         ? roster
         : roster.map(({ discordId, notes, ...publicMember }) => publicMember),
       summary: {
@@ -688,13 +803,21 @@ async function handleApi(request, response, url) {
 
   if (request.method === "GET" && url.pathname === "/api/me") {
     const user = await authenticateUser(request);
-    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
+    const roleAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
     const superAdmin = isSuperAdmin(user);
-    const permissions = superAdmin
-      ? ["edit_roster", "delete_roster", "manage_staff_roles", "sync_google_sheet", "view_internal_notes", "all"]
-      : isAdmin
-        ? ["edit_roster", "view_internal_notes"]
-        : [];
+    let permissions = [];
+    if (superAdmin) {
+      permissions = ["edit_roster", "delete_roster", "manage_staff_roles", "sync_google_sheet", "view_internal_notes", "all"];
+    } else {
+      for (const permission of ["edit_roster", "delete_roster", "manage_staff_roles", "sync_google_sheet", "view_internal_notes"]) {
+        if (await hasPermission(user, permission, getDiscordProviderToken(request))) permissions.push(permission);
+      }
+    }
+    const isAdmin = superAdmin
+      || roleAdmin
+      || permissions.includes("edit_roster")
+      || permissions.includes("delete_roster")
+      || permissions.includes("manage_staff_roles");
     sendJson(response, 200, {
       authenticated: Boolean(user),
       isAdmin,
@@ -712,9 +835,58 @@ async function handleApi(request, response, url) {
     return true;
   }
 
+  if (url.pathname === "/api/access" && request.method === "GET") {
+    await requireSuperAdmin(request);
+    sendJson(response, 200, { users: await loadAccessEntries() });
+    return true;
+  }
+
+  const accessMatch = url.pathname.match(/^\/api\/access\/([0-9]+)$/);
+  if (accessMatch && request.method === "PUT") {
+    await requireSuperAdmin(request);
+    const discordId = accessMatch[1];
+    const payload = await readJson(request);
+    if (typeof payload.displayName !== "string" || payload.displayName.length > 100) {
+      throw Object.assign(new Error("displayName must be a string of at most 100 characters."), { status: 400 });
+    }
+    if (!payload.permissions || typeof payload.permissions !== "object" || Array.isArray(payload.permissions)) {
+      throw Object.assign(new Error("permissions must be an object."), { status: 400 });
+    }
+    const entry = {
+      discordId,
+      displayName: payload.displayName.trim(),
+      permissions: Object.fromEntries(
+        ACCESS_PERMISSION_KEYS.map((key) => [key, Boolean(payload.permissions[key])]),
+      ),
+    };
+    if (supabaseDatabaseEnabled) {
+      await supabaseAccessRequest("POST", { on_conflict: "discord_id" }, accessEntryToRow(entry));
+    } else {
+      const entries = await loadAccessEntries();
+      const index = entries.findIndex((item) => item.discordId === discordId);
+      if (index >= 0) entries[index] = entry;
+      else entries.push(entry);
+      await saveAccessEntries(entries);
+    }
+    sendJson(response, 200, entry);
+    return true;
+  }
+
+  if (accessMatch && request.method === "DELETE") {
+    await requireSuperAdmin(request);
+    if (supabaseDatabaseEnabled) {
+      await supabaseAccessRequest("DELETE", { discord_id: `eq.${accessMatch[1]}` });
+    } else {
+      const entries = await loadAccessEntries();
+      await saveAccessEntries(entries.filter((item) => item.discordId !== accessMatch[1]));
+    }
+    sendJson(response, 200, { ok: true });
+    return true;
+  }
+
   if (url.pathname === "/api/roster" && request.method === "POST") {
     requireSameOrigin(request);
-    await requireAdmin(request);
+    await requirePermission(request, "edit_roster");
     const member = validateMember(await readJson(request));
     member.id = randomUUID();
     if (member.joinedAt && !isValidDate(member.joinedAt)) {
@@ -729,13 +901,14 @@ async function handleApi(request, response, url) {
   const match = url.pathname.match(/^\/api\/roster\/([a-zA-Z0-9-]+)$/);
   if (match && ["PATCH", "DELETE"].includes(request.method)) {
     requireSameOrigin(request);
-    await requireAdmin(request);
     if (request.method === "DELETE") {
+      await requirePermission(request, "delete_roster");
       const deleted = await deleteRosterMember(match[1]);
       if (!deleted) {
         sendJson(response, 404, { error: "Responder not found." });
         return true;
       }
+      await requirePermission(request, "edit_roster");
       await syncRosterToSheet();
       sendJson(response, 200, { ok: true });
       return true;
@@ -805,6 +978,8 @@ async function serveStatic(response, pathname) {
 
   const files = {
     "/": ["index.html", "text/html; charset=utf-8"],
+    "/access.html": ["access.html", "text/html; charset=utf-8"],
+    "/access.js": ["access.js", "text/javascript; charset=utf-8"],
     "/styles.css": ["styles.css", "text/css; charset=utf-8"],
     "/app.js": ["app.js", "text/javascript; charset=utf-8"],
     "/supabase.js": ["supabase.js", "text/javascript; charset=utf-8"],

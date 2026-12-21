@@ -86,6 +86,18 @@ Set `ROSTER_DATA_SOURCE=google_sheet` to make Google Sheets the only roster sour
 
 Edits in the Sheet update the website directly. Website edits update the Sheet. Keep Discord IDs and internal notes restricted by sharing the Sheet only with authorized staff.
 
+## Access control page
+
+Discord user ID `1102116373703954513` is the super administrator. After signing in, open `/access.html` to grant other Discord users:
+
+- Edit roster
+- Delete roster entries
+- Manage staff roles
+- Sync Google Sheet
+- View internal notes
+
+The permissions are stored in the Supabase `access_permissions` table. Without Supabase database credentials, local deployments store them in `data/access.json`.
+
 ## Tests
 
 ```powershell

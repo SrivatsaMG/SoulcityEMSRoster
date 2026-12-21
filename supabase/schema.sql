@@ -28,3 +28,17 @@ grant all on public.roster_members to service_role;
 
 create index if not exists roster_members_rank_order_idx
   on public.roster_members (rank_order, name);
+
+create table if not exists public.access_permissions (
+  discord_id text primary key,
+  display_name text not null default '',
+  edit_roster boolean not null default false,
+  delete_roster boolean not null default false,
+  manage_staff_roles boolean not null default false,
+  sync_google_sheet boolean not null default false,
+  view_internal_notes boolean not null default false
+);
+
+alter table public.access_permissions enable row level security;
+revoke all on public.access_permissions from anon, authenticated;
+grant all on public.access_permissions to service_role;

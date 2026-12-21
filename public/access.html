@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Access Control - Soulcity EMS</title>
+    <link rel="stylesheet" href="/styles.css?v=5">
+    <script src="/supabase.js" defer></script>
+    <script src="/config.js" defer></script>
+    <script src="/access.js?v=1" defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Roster home">
+          <img class="brand-logo" src="/assets/soulcity-logo.png" alt="Soulcity" width="150" height="36">
+          <span class="brand-divider" aria-hidden="true"></span>
+          <span class="brand-copy"><strong>EMS</strong><small>PUBLIC SAFETY</small></span>
+        </a>
+        <nav class="main-nav" aria-label="Main navigation">
+          <a class="nav-link" href="/">Roster</a>
+          <span class="nav-link active">Access control</span>
+        </nav>
+        <div class="topbar-actions">
+          <span id="access-account" class="account-name"></span>
+          <button class="button button-outline" id="access-signout" type="button" hidden>Sign out</button>
+        </div>
+      </header>
+
+      <main class="access-page">
+        <div class="eyebrow"><span class="eyebrow-line"></span> SUPER ADMINISTRATOR</div>
+        <h1>Access control</h1>
+        <p>Grant individual Discord users specific roster permissions.</p>
+
+        <section class="access-card">
+          <form class="access-form" id="access-form">
+            <label>Discord numeric user ID
+              <input id="access-discord-id" inputmode="numeric" maxlength="32" pattern="[0-9]+" required placeholder="1102116373703954513">
+            </label>
+            <label>Display name
+              <input id="access-display-name" maxlength="100" placeholder="Optional name">
+            </label>
+            <button class="button button-primary" type="submit">Add or update</button>
+          </form>
+          <div class="access-permissions-form" id="access-permissions-form">
+            <label><input type="checkbox" value="edit_roster"> Edit roster</label>
+            <label><input type="checkbox" value="delete_roster"> Delete entries</label>
+            <label><input type="checkbox" value="manage_staff_roles"> Manage staff roles</label>
+            <label><input type="checkbox" value="sync_google_sheet"> Sync Google Sheet</label>
+            <label><input type="checkbox" value="view_internal_notes"> View internal notes</label>
+          </div>
+          <table class="access-list">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Edit</th>
+                <th>Delete</th>
+                <th>Roles</th>
+                <th>Sheet</th>
+                <th>Notes</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="access-list-body"></tbody>
+          </table>
+        </section>
+      </main>
+    </div>
+    <div class="toast" id="access-toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
