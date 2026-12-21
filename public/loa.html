@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Apply for LOA - Soulcity EMS</title>
+    <link rel="stylesheet" href="/styles.css?v=10">
+    <script src="/supabase.js" defer></script>
+    <script src="/config.js" defer></script>
+    <script src="/loa.js?v=1" defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Roster home">
+          <img class="brand-logo" src="/assets/soulcity-logo.png" alt="Soulcity" width="150" height="36">
+          <span class="brand-divider" aria-hidden="true"></span>
+          <span class="brand-copy"><strong>EMS</strong><small>PUBLIC SAFETY</small></span>
+        </a>
+        <nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/">Roster</a><span class="nav-link active">LOA request</span></nav>
+        <div class="topbar-actions"><span id="loa-account" class="account-name"></span></div>
+      </header>
+      <main class="access-page">
+        <div class="eyebrow"><span class="eyebrow-line"></span> LEAVE REQUEST</div>
+        <h1>Apply for leave</h1>
+        <p>Submit an LOA request with the dates you will be away.</p>
+        <section class="access-card">
+          <form class="loa-form" id="loa-form">
+            <label>Responder name<input id="loa-name" maxlength="100" required></label>
+            <label>Start date<input id="loa-start" type="date" required></label>
+            <label>End date<input id="loa-end" type="date" required></label>
+            <label class="loa-reason">Reason<textarea id="loa-reason" maxlength="500" required></textarea></label>
+            <button class="button button-primary" type="submit">Submit LOA request</button>
+          </form>
+        </section>
+        <section class="access-card">
+          <h2>My requests</h2>
+          <div id="loa-history" class="loa-history"></div>
+        </section>
+      </main>
+    </div>
+    <div class="toast" id="loa-toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

@@ -100,6 +100,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .access-form { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto; gap: 12px; align-items: end; padding: 18px; border-bottom: 1px solid var(--line); }
 .access-form label { display: grid; gap: 7px; color: var(--muted); font-size: 11px; }
 .access-form input { width: 100%; height: 40px; border: 1px solid rgba(117,153,222,.28); border-radius: 8px; background: rgba(7,12,26,.55); color: var(--ink); padding: 0 12px; }
+.access-role-assignment { grid-column: 1 / -1; display: grid; gap: 4px; color: var(--muted); font-size: 11px; }
+.access-role-assignment .role-assignment { padding: 0; border: 0; }
+.access-empty { color: var(--muted) !important; text-align: center !important; }
 .access-permissions-form { display: flex; flex-wrap: wrap; gap: 18px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .access-permissions-form label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
 .access-permissions-form input { width: 16px; height: 16px; accent-color: #27aaff; }
@@ -167,6 +170,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .member-count { color: var(--muted); font: 400 10px var(--mono); white-space: nowrap; }
 .add-button { white-space: nowrap; }
 .repair-button { white-space: nowrap; }
+.loa-admin-list { display: grid; gap: 10px; margin-top: 14px; }
+.loa-admin-card { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #0b1120; }
+.loa-admin-card textarea { width: 100%; min-height: 68px; resize: vertical; border: 1px solid var(--line); border-radius: 5px; background: #10182b; color: var(--ink); padding: 8px; }
+.loa-admin-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.loa-form { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; padding: 18px; }
+.loa-form label { display: grid; gap: 7px; color: var(--muted); font-size: 11px; }
+.loa-form input, .loa-form textarea { width: 100%; min-height: 40px; border: 1px solid rgba(117,153,222,.28); border-radius: 8px; background: rgba(7,12,26,.55); color: var(--ink); padding: 8px 12px; }
+.loa-form textarea { min-height: 90px; resize: vertical; }
+.loa-reason { grid-column: 1 / -1; }
+.loa-history { display: grid; gap: 10px; padding: 18px; }
+.loa-request-card { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #0b1120; }
+.loa-request-card p, .loa-request-card small { margin: 0; color: var(--muted); }
 .filter-panel { padding: 13px; border: 1px solid var(--line); border-radius: 6px 6px 0 0; background: #10182b; }
 .search-box { display: flex; height: 39px; align-items: center; gap: 10px; padding: 0 11px; border: 1px solid rgba(151, 174, 231, .16); border-radius: 4px; background: #0b1120; }
 .search-box svg { width: 15px; height: 15px; flex: 0 0 auto; fill: none; stroke: #8da099; stroke-width: 1.7; }

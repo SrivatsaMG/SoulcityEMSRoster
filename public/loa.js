@@ -1,0 +1,88 @@
+const config = window.SOULCITY_CONFIG || {};
+const supabase = config.url && config.anonKey && window.supabase?.createClient
+  ? window.supabase.createClient(config.url, config.anonKey)
+  : null;
+
+function toast(message, isError = false) {
+  const element = document.querySelector("#loa-toast");
+  element.textContent = message;
+  element.classList.toggle("error-toast", isError);
+  element.classList.add("visible");
+  window.clearTimeout(toast.timeout);
+  toast.timeout = window.setTimeout(() => element.classList.remove("visible"), 3200);
+}
+
+async function api(path, options = {}) {
+  let headers = {};
+  if (supabase) {
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.access_token) headers.Authorization = `Bearer ${data.session.access_token}`;
+  }
+  const response = await fetch(path, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...headers, ...options.headers },
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Request failed.");
+  return result;
+}
+
+async function loadHistory() {
+  const result = await api("/api/loa");
+  document.querySelector("#loa-history").innerHTML = result.requests.map((request) => `
+    <article class="loa-request-card">
+      <strong>${escapeHtml(request.status.toUpperCase())}</strong>
+      <span>${escapeHtml(request.start_date)} to ${escapeHtml(request.end_date)}</span>
+      <p>${escapeHtml(request.reason)}</p>
+      ${request.decision_note ? `<small>${escapeHtml(request.decision_note)}</small>` : ""}
+    </article>
+  `).join("") || "<p>No LOA requests submitted.</p>";
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[character]);
+}
+
+document.querySelector("#loa-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const startDate = document.querySelector("#loa-start").value;
+  const endDate = document.querySelector("#loa-end").value;
+  if (endDate < startDate) {
+    toast("End date cannot be before start date.", true);
+    return;
+  }
+  try {
+    await api("/api/loa", {
+      method: "POST",
+      body: JSON.stringify({
+        applicantName: document.querySelector("#loa-name").value,
+        startDate,
+        endDate,
+        reason: document.querySelector("#loa-reason").value,
+      }),
+    });
+    toast("LOA request submitted.");
+    document.querySelector("#loa-form").reset();
+    await loadHistory();
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+
+async function initialize() {
+  try {
+    const me = await api("/api/me");
+    if (!me.authenticated) {
+      window.location.href = "/";
+      return;
+    }
+    document.querySelector("#loa-account").textContent = me.username;
+    await loadHistory();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+initialize();

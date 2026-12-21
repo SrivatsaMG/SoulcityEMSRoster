@@ -44,6 +44,10 @@ function setPermissionValues(permissions = {}) {
 async function loadUsers() {
   const result = await api("/api/access");
   const body = document.querySelector("#access-list-body");
+  if (!result.users.length) {
+    body.innerHTML = '<tr><td colspan="9" class="access-empty">No users have been granted custom access yet.</td></tr>';
+    return;
+  }
   body.innerHTML = result.users.map((entry) => `
     <tr>
       <td><strong>${escapeHtml(entry.displayName || entry.discordId)}</strong><br><span class="account-name">${escapeHtml(entry.discordId)}</span></td>
@@ -103,15 +107,17 @@ document.querySelector("#access-form").addEventListener("submit", async (event) 
   event.preventDefault();
   const discordId = document.querySelector("#access-discord-id").value.trim();
   const displayName = document.querySelector("#access-display-name").value.trim();
+  const roleIds = [...document.querySelectorAll("#role-assignment input:checked")].map((input) => input.value);
   if (!/^[0-9]{5,32}$/.test(discordId)) {
     toast("Enter a valid numeric Discord user ID.", true);
     return;
   }
   try {
-    await saveEntry(discordId, displayName, permissionValues());
+    await saveEntry(discordId, displayName, permissionValues(), roleIds);
     toast("Access updated.");
     document.querySelector("#access-form").reset();
     setPermissionValues();
+    renderRoleAssignment();
     await loadUsers();
   } catch (error) {
     toast(error.message, true);

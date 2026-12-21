@@ -71,3 +71,27 @@ grant all on public.access_roles to service_role;
 
 alter table public.access_permissions
   add column if not exists role_ids text[] not null default '{}';
+
+create table if not exists public.loa_requests (
+  id uuid primary key default gen_random_uuid(),
+  discord_id text not null,
+  applicant_name text not null,
+  roster_member_id text,
+  reason text not null,
+  start_date date not null,
+  end_date date not null,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  reviewer_discord_id text,
+  reviewer_name text,
+  decision_note text not null default '',
+  created_at timestamptz not null default now(),
+  decided_at timestamptz,
+  check (end_date >= start_date)
+);
+
+alter table public.loa_requests enable row level security;
+revoke all on public.loa_requests from anon, authenticated;
+grant all on public.loa_requests to service_role;
+
+create index if not exists loa_requests_status_created_idx
+  on public.loa_requests (status, created_at desc);

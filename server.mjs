@@ -49,6 +49,7 @@ const DISCORD_ADMIN_ROLE_ID = process.env.DISCORD_ADMIN_ROLE_ID || "";
 const SUPER_ADMIN_DISCORD_ID = process.env.SUPER_ADMIN_DISCORD_ID || "1102116373703954513";
 const GOOGLE_SHEET_SYNC_URL = process.env.GOOGLE_SHEET_SYNC_URL || "";
 const GOOGLE_SHEET_SYNC_SECRET = process.env.GOOGLE_SHEET_SYNC_SECRET || "";
+const DISCORD_LOA_WEBHOOK_URL = process.env.DISCORD_LOA_WEBHOOK_URL || "";
 const supabaseOrigin = SUPABASE_URL ? new URL(SUPABASE_URL).origin : "";
 const supabaseAuthEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 const supabaseDatabaseEnabled = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
@@ -661,6 +662,66 @@ async function saveAccessEntries(entries) {
   }
 }
 
+async function supabaseLoaRequest(method, filters = {}, body) {
+  if (!supabaseDatabaseEnabled) {
+    throw Object.assign(new Error("Supabase database is not configured for LOA requests."), { status: 503 });
+  }
+  const url = new URL(`${SUPABASE_URL}/rest/v1/loa_requests`);
+  url.searchParams.set("select", "*");
+  for (const [key, value] of Object.entries(filters)) url.searchParams.set(key, value);
+  if (filters.order) url.searchParams.set("order", filters.order);
+  const headers = {
+    apikey: SUPABASE_SERVICE_ROLE_KEY,
+    Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+    Accept: "application/json",
+  };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (method !== "GET") headers.Prefer = "return=representation";
+  const response = await fetch(url, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error(`LOA request failed (HTTP ${response.status}).`), { status: 503 });
+  }
+  const text = await response.text();
+  return text ? JSON.parse(text) : [];
+}
+
+async function sendLoaWebhook(request, decision = "") {
+  if (!DISCORD_LOA_WEBHOOK_URL) return;
+  const title = decision
+    ? `LOA ${decision.toUpperCase()}`
+    : "NEW LOA REQUEST";
+  const color = decision === "approved" ? 3066993 : decision === "rejected" ? 15158332 : 16705372;
+  try {
+    await fetch(DISCORD_LOA_WEBHOOK_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        embeds: [{
+          title,
+          color,
+          fields: [
+            { name: "Applicant", value: request.applicant_name || "Unknown", inline: true },
+            { name: "Discord ID", value: request.discord_id || "Unknown", inline: true },
+            { name: "From", value: request.start_date || "Unknown", inline: true },
+            { name: "To", value: request.end_date || "Unknown", inline: true },
+            { name: "Reason", value: request.reason || "Not provided", inline: false },
+            ...(decision ? [{ name: "Decision note", value: request.decision_note || "No note", inline: false }] : []),
+          ],
+          timestamp: new Date().toISOString(),
+        }],
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (error) {
+    console.warn("Discord LOA webhook delivery failed.", error);
+  }
+}
+
 async function loadRoster() {
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("GET", { order: "rank_order.asc" });
@@ -1167,6 +1228,90 @@ async function handleApi(request, response, url) {
     return true;
   }
 
+  if (url.pathname === "/api/loa" && ["GET", "POST"].includes(request.method)) {
+    if (request.method === "POST") {
+      const user = await authenticateUser(request);
+      if (!user) throw Object.assign(new Error("Sign in with Discord to submit an LOA request."), { status: 401 });
+      const discordId = discordUserId(user);
+      if (!discordId) throw Object.assign(new Error("Your Discord identity could not be verified."), { status: 401 });
+      const payload = await readJson(request);
+      if (typeof payload.applicantName !== "string" || payload.applicantName.trim().length < 2) {
+        throw Object.assign(new Error("Applicant name is required."), { status: 400 });
+      }
+      if (!isValidDate(payload.startDate) || !isValidDate(payload.endDate)) {
+        throw Object.assign(new Error("Start and end dates must use YYYY-MM-DD format."), { status: 400 });
+      }
+      if (payload.endDate < payload.startDate) {
+        throw Object.assign(new Error("End date cannot be before start date."), { status: 400 });
+      }
+      if (typeof payload.reason !== "string" || payload.reason.trim().length < 5) {
+        throw Object.assign(new Error("A reason of at least 5 characters is required."), { status: 400 });
+      }
+      const requestRow = {
+        discord_id: discordId,
+        applicant_name: payload.applicantName.trim(),
+        roster_member_id: typeof payload.rosterMemberId === "string" ? payload.rosterMemberId : null,
+        reason: payload.reason.trim(),
+        start_date: payload.startDate,
+        end_date: payload.endDate,
+        status: "pending",
+      };
+      const rows = await supabaseLoaRequest("POST", {}, requestRow);
+      const loa = rows[0];
+      await sendLoaWebhook({
+        applicant_name: loa.applicant_name,
+        discord_id: loa.discord_id,
+        start_date: loa.start_date,
+        end_date: loa.end_date,
+        reason: loa.reason,
+      });
+      sendJson(response, 201, loa);
+      return true;
+    }
+
+    const user = await authenticateUser(request);
+    if (!user) throw Object.assign(new Error("Sign in with Discord to view LOA requests."), { status: 401 });
+    const discordId = discordUserId(user);
+    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
+    const superAdmin = isSuperAdmin(user);
+    if (isAdmin || superAdmin) {
+      const rows = await supabaseLoaRequest("GET", { order: "created_at.desc" });
+      sendJson(response, 200, { requests: rows });
+    } else {
+      const rows = await supabaseLoaRequest("GET", { discord_id: `eq.${discordId}`, order: "created_at.desc" });
+      sendJson(response, 200, { requests: rows });
+    }
+    return true;
+  }
+
+  const loaMatch = url.pathname.match(/^\/api\/loa\/([0-9a-f-]+)$/);
+  if (loaMatch && request.method === "PATCH") {
+    const user = await authenticateUser(request);
+    if (!user) throw Object.assign(new Error("Sign in with Discord to process LOA requests."), { status: 401 });
+    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
+    if (!isAdmin && !isSuperAdmin(user)) {
+      throw Object.assign(new Error("Only roster administrators can approve or reject LOA requests."), { status: 403 });
+    }
+    const payload = await readJson(request);
+    if (!["approved", "rejected"].includes(payload.status)) {
+      throw Object.assign(new Error("status must be approved or rejected."), { status: 400 });
+    }
+    const rows = await supabaseLoaRequest("PATCH", { id: `eq.${loaMatch[1]}` }, {
+      status: payload.status,
+      reviewer_discord_id: discordUserId(user),
+      reviewer_name: user.user_metadata?.global_name || user.user_metadata?.name || "Administrator",
+      decision_note: typeof payload.note === "string" ? payload.note.trim().slice(0, 500) : "",
+      decided_at: new Date().toISOString(),
+    });
+    if (!rows[0]) throw Object.assign(new Error("LOA request not found."), { status: 404 });
+    await sendLoaWebhook(rows[0], payload.status);
+    if (payload.status === "approved" && rows[0].roster_member_id) {
+      await updateRosterMember(rows[0].roster_member_id, { status: "LOA" });
+    }
+    sendJson(response, 200, rows[0]);
+    return true;
+  }
+
   if (url.pathname === "/api/preferences" && ["GET", "PUT"].includes(request.method)) {
     if (request.method === "GET") {
       const ranks = await loadSitePreference("roster_ranks", [
@@ -1541,6 +1686,8 @@ async function serveStatic(response, pathname) {
 
   const files = {
     "/": ["index.html", "text/html; charset=utf-8"],
+    "/loa.html": ["loa.html", "text/html; charset=utf-8"],
+    "/loa.js": ["loa.js", "text/javascript; charset=utf-8"],
     "/access.html": ["access.html", "text/html; charset=utf-8"],
     "/access.js": ["access.js", "text/javascript; charset=utf-8"],
     "/styles.css": ["styles.css", "text/css; charset=utf-8"],

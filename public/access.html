@@ -4,10 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Access Control - Soulcity EMS</title>
-    <link rel="stylesheet" href="/styles.css?v=5">
+    <link rel="stylesheet" href="/styles.css?v=6">
     <script src="/supabase.js" defer></script>
     <script src="/config.js" defer></script>
-    <script src="/access.js?v=1" defer></script>
+    <script src="/access.js?v=2" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -55,6 +55,10 @@
             <label>Display name
               <input id="access-display-name" maxlength="100" placeholder="Optional name">
             </label>
+            <div class="access-role-assignment">
+              <span>Access roles</span>
+              <div id="role-assignment" class="role-assignment"></div>
+            </div>
             <button class="button button-primary" type="submit">Add or update</button>
           </form>
           <div class="access-permissions-form">

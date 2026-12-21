@@ -31,6 +31,7 @@
           <span class="account-name" id="account-name" hidden></span>
           <button class="button button-outline login-button" id="login-button" type="button" disabled>Checking sign-in…</button>
           <button class="button button-outline logout-button" id="logout-button" type="button" hidden>Sign out</button>
+          <a class="button button-outline" id="loa-button" href="/loa.html">Apply for LOA</a>
         </div>
       </header>
 
@@ -87,6 +88,7 @@
             </div>
             <div class="section-tools">
               <span class="member-count" id="member-count" aria-live="polite">Loading roster…</span>
+              <button class="button button-outline" id="loa-admin-button" type="button" hidden>LOA approvals</button>
               <button class="button button-outline column-button" id="column-button" type="button" hidden>Columns</button>
               <button class="button button-outline preference-button" id="preference-button" type="button" hidden>Ranks & statuses</button>
               <button class="button button-outline repair-button" id="repair-layout-button" type="button" hidden>Repair layout</button>
@@ -177,6 +179,14 @@
     <dialog class="detail-dialog" id="detail-dialog" aria-labelledby="detail-name">
       <div id="detail-content"></div>
       <button class="dialog-close" type="button" data-close="detail-dialog" aria-label="Close profile">×</button>
+    </dialog>
+
+    <dialog class="editor-dialog loa-dialog" id="loa-admin-dialog" aria-labelledby="loa-admin-title">
+      <div class="dialog-heading">
+        <div><div class="eyebrow"><span class="eyebrow-line"></span> LOA MANAGEMENT</div><h2 id="loa-admin-title">Pending requests</h2></div>
+        <button class="dialog-close inline-close" type="button" data-close="loa-admin-dialog" aria-label="Close LOA requests">×</button>
+      </div>
+      <div id="loa-admin-list" class="loa-admin-list"></div>
     </dialog>
 
     <dialog class="editor-dialog preference-dialog" id="preference-dialog" aria-labelledby="preference-title">
