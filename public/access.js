@@ -47,7 +47,7 @@ async function loadUsers() {
   body.innerHTML = result.users.map((entry) => `
     <tr>
       <td><strong>${escapeHtml(entry.displayName || entry.discordId)}</strong><br><span class="account-name">${escapeHtml(entry.discordId)}</span></td>
-      ${["edit_roster", "delete_roster", "manage_staff_roles", "sync_google_sheet", "view_internal_notes"].map((key) =>
+      ${["edit_roster", "delete_roster", "manage_staff_roles", "manage_roster_layout", "sync_google_sheet", "view_internal_notes"].map((key) =>
         `<td><input type="checkbox" ${entry.permissions[key] ? "checked" : ""} data-user-permission="${escapeHtml(key)}" data-discord-id="${escapeHtml(entry.discordId)}"></td>`
       ).join("")}
       <td><button class="button button-danger" type="button" data-remove-user="${escapeHtml(entry.discordId)}">Remove</button></td>

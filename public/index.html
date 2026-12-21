@@ -87,6 +87,7 @@
             </div>
             <div class="section-tools">
               <span class="member-count" id="member-count" aria-live="polite">Loading roster…</span>
+              <button class="button button-outline column-button" id="column-button" type="button" hidden>Columns</button>
               <button class="button button-outline import-button" id="import-button" type="button" hidden>Import Excel / CSV</button>
               <button class="button button-primary add-button" id="add-button" type="button" hidden>＋ Add responder</button>
             </div>
@@ -128,15 +129,6 @@
               <thead>
                 <tr>
                   <th scope="col" class="number-cell">#</th>
-                  <th scope="col">Responder</th>
-                  <th scope="col">Department</th>
-                  <th scope="col">Rank</th>
-                  <th scope="col">Assignment</th>
-                  <th scope="col">Unit ID</th>
-                  <th scope="col">Shift</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Qualifications</th>
-                  <th scope="col" class="manage-heading" hidden>Manage</th>
                 </tr>
               </thead>
               <tbody id="roster-body">
@@ -183,6 +175,23 @@
     <dialog class="detail-dialog" id="detail-dialog" aria-labelledby="detail-name">
       <div id="detail-content"></div>
       <button class="dialog-close" type="button" data-close="detail-dialog" aria-label="Close profile">×</button>
+    </dialog>
+
+    <dialog class="editor-dialog" id="column-dialog" aria-labelledby="column-title">
+      <form id="column-form">
+        <div class="dialog-heading">
+          <div><div class="eyebrow"><span class="eyebrow-line"></span> ROSTER DISPLAY</div><h2 id="column-title">Arrange columns</h2></div>
+          <button class="dialog-close inline-close" type="button" data-close="column-dialog" aria-label="Close columns">×</button>
+        </div>
+        <p class="column-help">Drag columns to reorder them. Uncheck a column to hide it.</p>
+        <div class="column-list" id="column-list"></div>
+        <div class="dialog-actions">
+          <button class="button button-outline" id="reset-columns" type="button">Reset</button>
+          <span class="form-spacer"></span>
+          <button class="button button-outline" type="button" data-close="column-dialog">Cancel</button>
+          <button class="button button-primary" type="submit">Save layout</button>
+        </div>
+      </form>
     </dialog>
 
     <dialog class="editor-dialog" id="import-dialog" aria-labelledby="import-title">

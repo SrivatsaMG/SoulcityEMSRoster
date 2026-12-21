@@ -53,6 +53,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .nav-link.active::after { position: absolute; bottom: -1px; left: 0; width: 100%; height: 2px; background: linear-gradient(90deg, #962318, #c44a3d); content: ""; }
 .topbar-actions { display: flex; align-items: center; gap: 16px; }
 .access-page { max-width: 1080px; margin: 48px auto 72px; }
+.column-button { white-space: nowrap; }
+.column-help { color: var(--muted); font-size: 11px; }
+.column-list { display: grid; gap: 7px; margin: 14px 0; }
+.column-item { display: grid; grid-template-columns: 24px 22px 1fr; align-items: center; min-height: 42px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: #0b1120; cursor: grab; }
+.column-item.dragging { opacity: .45; }
+.column-drag { color: var(--muted); font: 14px var(--mono); }
+.column-item input { width: 16px; height: 16px; accent-color: #962318; }
 .access-card { margin-top: 18px; border: 1px solid var(--line); border-radius: 14px; background: rgba(16,24,45,.88); overflow: hidden; }
 .access-form { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto; gap: 12px; align-items: end; padding: 18px; border-bottom: 1px solid var(--line); }
 .access-form label { display: grid; gap: 7px; color: var(--muted); font-size: 11px; }

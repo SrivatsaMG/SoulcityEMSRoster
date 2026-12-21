@@ -432,6 +432,7 @@ const ACCESS_PERMISSION_KEYS = [
   "edit_roster",
   "delete_roster",
   "manage_staff_roles",
+  "manage_roster_layout",
   "sync_google_sheet",
   "view_internal_notes",
 ];
@@ -454,6 +455,7 @@ function accessEntryToRow(entry) {
     edit_roster: Boolean(permissions.edit_roster),
     delete_roster: Boolean(permissions.delete_roster),
     manage_staff_roles: Boolean(permissions.manage_staff_roles),
+    manage_roster_layout: Boolean(permissions.manage_roster_layout),
     sync_google_sheet: Boolean(permissions.sync_google_sheet),
     view_internal_notes: Boolean(permissions.view_internal_notes),
   };
@@ -494,6 +496,49 @@ async function supabaseAccessRequest(method, filters = {}, body) {
   }
   const text = await response.text();
   return text ? JSON.parse(text) : [];
+}
+
+async function loadRosterLayout() {
+  if (!supabaseDatabaseEnabled) {
+    throw Object.assign(new Error("Supabase database is required to store roster layout."), { status: 503 });
+  }
+  const url = new URL(`${SUPABASE_URL}/rest/v1/site_preferences`);
+  url.searchParams.set("select", "value");
+  url.searchParams.set("key", "eq.roster_layout");
+  const response = await fetch(url, {
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      Accept: "application/json",
+    },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw Object.assign(new Error(`Roster layout request failed (HTTP ${response.status}).`), { status: 503 });
+  const rows = await response.json();
+  return rows[0]?.value || {
+    columnOrder: ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"],
+    hiddenColumns: [],
+  };
+}
+
+async function saveRosterLayout(layout) {
+  if (!supabaseDatabaseEnabled) {
+    throw Object.assign(new Error("Supabase database is required to store roster layout."), { status: 503 });
+  }
+  const url = new URL(`${SUPABASE_URL}/rest/v1/site_preferences`);
+  url.searchParams.set("on_conflict", "key");
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: "resolution=merge-duplicates,return=representation",
+    },
+    body: JSON.stringify({ key: "roster_layout", value: layout }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw Object.assign(new Error(`Roster layout save failed (HTTP ${response.status}).`), { status: 503 });
 }
 
 async function loadAccessEntries() {
@@ -1019,6 +1064,30 @@ async function handleApi(request, response, url) {
     return true;
   }
 
+  if (request.method === "GET" && url.pathname === "/api/roster-layout") {
+    sendJson(response, 200, await loadRosterLayout());
+    return true;
+  }
+
+  if (url.pathname === "/api/roster-layout" && request.method === "PUT") {
+    requireSameOrigin(request);
+    await requirePermission(request, "manage_roster_layout");
+    const layout = await readJson(request);
+    const allowed = new Set(["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"]);
+    if (!Array.isArray(layout.columnOrder) || layout.columnOrder.some((key) => !allowed.has(key))) {
+      throw Object.assign(new Error("Invalid roster column layout."), { status: 400 });
+    }
+    if (!Array.isArray(layout.hiddenColumns) || layout.hiddenColumns.some((key) => !allowed.has(key))) {
+      throw Object.assign(new Error("Invalid hidden roster columns."), { status: 400 });
+    }
+    await saveRosterLayout({
+      columnOrder: [...new Set(layout.columnOrder)],
+      hiddenColumns: [...new Set(layout.hiddenColumns)],
+    });
+    sendJson(response, 200, { ok: true });
+    return true;
+  }
+
   if (url.pathname === "/api/roster/migrate-sheet" && request.method === "POST") {
     await requireSuperAdmin(request);
     if (!GOOGLE_SHEET_SYNC_URL || !GOOGLE_SHEET_SYNC_SECRET) {
@@ -1089,9 +1158,9 @@ async function handleApi(request, response, url) {
     const superAdmin = isSuperAdmin(user);
     let permissions = [];
     if (superAdmin) {
-      permissions = ["edit_roster", "delete_roster", "manage_staff_roles", "sync_google_sheet", "view_internal_notes", "all"];
+      permissions = ["edit_roster", "delete_roster", "manage_staff_roles", "manage_roster_layout", "sync_google_sheet", "view_internal_notes", "all"];
     } else {
-      for (const permission of ["edit_roster", "delete_roster", "manage_staff_roles", "sync_google_sheet", "view_internal_notes"]) {
+      for (const permission of ["edit_roster", "delete_roster", "manage_staff_roles", "manage_roster_layout", "sync_google_sheet", "view_internal_notes"]) {
         if (await hasPermission(user, permission, getDiscordProviderToken(request))) permissions.push(permission);
       }
     }

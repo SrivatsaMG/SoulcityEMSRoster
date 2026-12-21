@@ -35,10 +35,24 @@ create table if not exists public.access_permissions (
   edit_roster boolean not null default false,
   delete_roster boolean not null default false,
   manage_staff_roles boolean not null default false,
+  manage_roster_layout boolean not null default false,
   sync_google_sheet boolean not null default false,
   view_internal_notes boolean not null default false
 );
 
+alter table public.access_permissions
+  add column if not exists manage_roster_layout boolean not null default false;
+
 alter table public.access_permissions enable row level security;
 revoke all on public.access_permissions from anon, authenticated;
 grant all on public.access_permissions to service_role;
+
+create table if not exists public.site_preferences (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.site_preferences enable row level security;
+revoke all on public.site_preferences from anon, authenticated;
+grant all on public.site_preferences to service_role;

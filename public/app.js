@@ -36,6 +36,8 @@ const state = {
   isAdmin: false,
   isSuperAdmin: false,
   permissions: [],
+  columnOrder: ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"],
+  hiddenColumns: [],
   username: "",
   filters: { query: "", department: "", status: "", shift: "", certification: "" },
 };
@@ -132,6 +134,15 @@ async function loadRoster() {
     state.username = user.username;
     renderAuth(user);
 
+    try {
+      const layout = await api("/api/roster-layout");
+      if (Array.isArray(layout.columnOrder)) state.columnOrder = layout.columnOrder;
+      if (Array.isArray(layout.hiddenColumns)) state.hiddenColumns = layout.hiddenColumns;
+    } catch {
+      state.columnOrder = ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"];
+      state.hiddenColumns = [];
+    }
+
     const roster = await api("/api/roster");
     state.members = roster.members;
     renderSummary(roster.summary);
@@ -160,6 +171,7 @@ function renderAuth(user) {
   const account = document.querySelector("#account-name");
   const add = document.querySelector("#add-button");
   const importButton = document.querySelector("#import-button");
+  const columnButton = document.querySelector("#column-button");
   const canSignIn = user.discordEnabled && Boolean(supabaseClient);
   login.hidden = user.authenticated;
   login.textContent = canSignIn ? "Sign in with Discord" : "Discord sign-in unavailable";
@@ -177,6 +189,7 @@ function renderAuth(user) {
     : "";
   add.hidden = !state.isAdmin;
   importButton.hidden = !state.permissions.includes("edit_roster") && !state.isSuperAdmin;
+  columnButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");
   document.querySelector(".manage-heading").hidden = !state.isAdmin;
 }
 
@@ -219,25 +232,51 @@ function departmentClass(department) {
   return "";
 }
 
+const rosterColumns = {
+  number: { label: "#", className: "number-cell", value: (member, index) => String(index + 1).padStart(2, "0") },
+  name: { label: "Responder", value: (member) => `<span class="responder-name"><span class="avatar">${escapeHtml(initials(member.name))}</span>${escapeHtml(member.name)}</span>` },
+  department: { label: "Department", value: (member) => `<span class="department-pill ${departmentClass(member.department)}">${escapeHtml(member.department)}</span>` },
+  rank: { label: "Rank", className: "rank-cell", value: (member) => escapeHtml(member.rank) },
+  assignment: { label: "Assignment", value: (member) => escapeHtml(member.assignment) },
+  unitId: { label: "Unit ID", className: "unit-cell", value: (member) => escapeHtml(member.unitId) },
+  shift: { label: "Shift", className: "shift-cell", value: (member) => escapeHtml(member.shift) },
+  status: { label: "Status", value: (member) => {
+    const statusClass = member.status === "Active" ? "status-active" : member.status === "Reserve" ? "status-reserve" : "status-loa";
+    return `<span class="status-pill ${statusClass}">${escapeHtml(member.status)}</span>`;
+  } },
+  certifications: { label: "Qualifications", value: (member) => {
+    const certifications = (member.certifications || []).map((certification, certIndex) =>
+      `<span class="cert-chip${certIndex === 0 ? " primary-cert" : ""}">${escapeHtml(certification)}</span>`).join("");
+    return `<span class="cert-list">${certifications || '<span class="cert-chip">—</span>'}</span>`;
+  } },
+};
+
+function visibleRosterColumns() {
+  return state.columnOrder.filter((key) => !state.hiddenColumns.includes(key) && rosterColumns[key]);
+}
+
+function renderRosterHeader() {
+  const columns = visibleRosterColumns();
+  const header = document.querySelector(".roster-table thead tr");
+  header.innerHTML = columns.map((key) => {
+    const column = rosterColumns[key];
+    return `<th scope="col" class="${column.className || ""}">${escapeHtml(column.label)}</th>`;
+  }).join("") + (state.isAdmin ? '<th scope="col" class="manage-heading">Manage</th>' : "");
+}
+
 function renderMemberRow(member, index) {
-  const certifications = (member.certifications || []).map((certification, certIndex) =>
-    `<span class="cert-chip${certIndex === 0 ? " primary-cert" : ""}">${escapeHtml(certification)}</span>`).join("");
-  const statusClass = member.status === "Active" ? "status-active" : member.status === "Reserve" ? "status-reserve" : "status-loa";
+  const cells = visibleRosterColumns().map((key) => {
+    const column = rosterColumns[key];
+    return `<td class="${column.className || ""}">${column.value(member, index)}</td>`;
+  }).join("");
   return `<tr class="member-row" data-id="${escapeHtml(member.id)}" tabindex="0" aria-label="View ${escapeHtml(member.name)} profile">
-    <td class="number-cell">${String(index + 1).padStart(2, "0")}</td>
-    <td><span class="responder-name"><span class="avatar">${escapeHtml(initials(member.name))}</span>${escapeHtml(member.name)}</span></td>
-    <td><span class="department-pill ${departmentClass(member.department)}">${escapeHtml(member.department)}</span></td>
-    <td class="rank-cell">${escapeHtml(member.rank)}</td>
-    <td>${escapeHtml(member.assignment)}</td>
-    <td class="unit-cell">${escapeHtml(member.unitId)}</td>
-    <td class="shift-cell">${escapeHtml(member.shift)}</td>
-    <td><span class="status-pill ${statusClass}">${escapeHtml(member.status)}</span></td>
-    <td><span class="cert-list">${certifications || '<span class="cert-chip">—</span>'}</span></td>
+    ${cells}
     ${state.isAdmin ? `<td><button class="button button-outline manage-button" type="button" data-action="edit" data-id="${escapeHtml(member.id)}">Edit</button></td>` : ""}
   </tr>`;
 }
 
 function renderRoster() {
+  renderRosterHeader();
   const members = filteredMembers();
   const activeFilters = Object.entries(state.filters).filter(([, value]) => value);
   elements.clearFilters.hidden = activeFilters.length === 0;
@@ -263,7 +302,8 @@ function renderRoster() {
   }
   let index = 0;
   elements.rosterBody.innerHTML = groups.map((group) => {
-    const heading = `<tr class="group-row"><td colspan="${state.isAdmin ? 10 : 9}">${escapeHtml(group.label)}<span class="group-count">${group.members.length} ${group.members.length === 1 ? "MEMBER" : "MEMBERS"}</span></td></tr>`;
+    const columnCount = visibleRosterColumns().length + (state.isAdmin ? 1 : 0);
+    const heading = `<tr class="group-row"><td colspan="${columnCount}">${escapeHtml(group.label)}<span class="group-count">${group.members.length} ${group.members.length === 1 ? "MEMBER" : "MEMBERS"}</span></td></tr>`;
     const rows = group.members.map((member) => renderMemberRow(member, index++)).join("");
     return heading + rows;
   }).join("");
@@ -298,6 +338,37 @@ function showProfile(member) {
       ${member.notes ? `<div class="profile-field wide"><span class="profile-label">Notes</span><span class="profile-value profile-notes">${escapeHtml(member.notes)}</span></div>` : ""}
     </div>`;
   elements.detailDialog.showModal();
+}
+
+function openColumnEditor() {
+  const list = document.querySelector("#column-list");
+  const order = [...state.columnOrder];
+  for (const key of Object.keys(rosterColumns)) {
+    if (!order.includes(key)) order.push(key);
+  }
+  list.innerHTML = order.map((key) => `
+    <div class="column-item" draggable="true" data-column="${key}">
+      <span class="column-drag" aria-hidden="true">⋮⋮</span>
+      <input type="checkbox" ${state.hiddenColumns.includes(key) ? "" : "checked"} aria-label="Show ${escapeHtml(rosterColumns[key].label)}">
+      <span>${escapeHtml(rosterColumns[key].label)}</span>
+    </div>
+  `).join("");
+
+  let dragged = null;
+  list.querySelectorAll(".column-item").forEach((item) => {
+    item.addEventListener("dragstart", () => {
+      dragged = item;
+      item.classList.add("dragging");
+    });
+    item.addEventListener("dragend", () => item.classList.remove("dragging"));
+    item.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      if (!dragged || dragged === item) return;
+      const rect = item.getBoundingClientRect();
+      list.insertBefore(dragged, event.clientY < rect.top + rect.height / 2 ? item : item.nextSibling);
+    });
+  });
+  document.querySelector("#column-dialog").showModal();
 }
 
 function showDoc(key) {
@@ -406,6 +477,7 @@ document.querySelector("#logout-button").addEventListener("click", async () => {
   }
 });
 document.querySelector("#add-button").addEventListener("click", () => openEditor());
+document.querySelector("#column-button").addEventListener("click", openColumnEditor);
 document.querySelector("#import-button").addEventListener("click", () => {
   document.querySelector("#import-form").reset();
   document.querySelector("#import-error").hidden = true;
@@ -451,6 +523,34 @@ document.querySelector("#import-form").addEventListener("submit", async (event) 
     errorBox.hidden = false;
   }
 });
+document.querySelector("#column-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const items = [...document.querySelectorAll("#column-list .column-item")];
+  const layout = {
+    columnOrder: items.map((item) => item.dataset.column),
+    hiddenColumns: items.filter((item) => !item.querySelector("input").checked).map((item) => item.dataset.column),
+  };
+  try {
+    await api("/api/roster-layout", {
+      method: "PUT",
+      body: JSON.stringify(layout),
+    });
+    state.columnOrder = layout.columnOrder;
+    state.hiddenColumns = layout.hiddenColumns;
+    document.querySelector("#column-dialog").close();
+    renderRoster();
+    showToast("Roster column layout saved.");
+  } catch (error) {
+    showToast(error.message, true);
+  }
+});
+document.querySelector("#reset-columns").addEventListener("click", () => openColumnEditorWithDefault());
+
+function openColumnEditorWithDefault() {
+  state.columnOrder = ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"];
+  state.hiddenColumns = [];
+  openColumnEditor();
+}
 document.querySelector("#retry-button").addEventListener("click", loadRoster);
 document.querySelector("#clear-filters").addEventListener("click", clearFilters);
 document.querySelector("#empty-clear").addEventListener("click", clearFilters);
