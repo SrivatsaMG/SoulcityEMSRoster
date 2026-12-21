@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="/styles.css?v=10">
     <script src="/supabase.js" defer></script>
     <script src="/config.js" defer></script>
-    <script src="/app.js?v=12" defer></script>
+    <script src="/app.js?v=13" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -293,7 +293,8 @@
           <label class="form-field form-wide">Responder name<input name="name" maxlength="100" required placeholder="e.g. Morgan Hayes"></label>
           <label class="form-field">Department<select name="department" required><option>EMS</option><option>Medical Command</option></select></label>
           <label class="form-field">Rank
-            <select name="rank" required></select>
+            <input name="rank" list="member-rank-options" maxlength="100" required autocomplete="off">
+            <datalist id="member-rank-options"></datalist>
           </label>
           <label class="form-field">Rank order<input name="rankOrder" type="number" min="1" max="99" required value="10" readonly></label>
           <label class="form-field">Assignment<input name="assignment" maxlength="100" required placeholder="Field Operations"></label>

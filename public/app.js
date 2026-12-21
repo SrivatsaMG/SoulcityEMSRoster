@@ -656,22 +656,23 @@ function populateMemberPreferences() {
     departmentSelect.innerHTML = departments.map((department) => `<option value="${escapeHtml(department)}">${escapeHtml(department)}</option>`).join("");
     if ([...departmentSelect.options].some((option) => option.value === current)) departmentSelect.value = current;
   }
-  const rankSelect = document.querySelector("#member-form [name='rank']");
+  const rankInput = document.querySelector("#member-form [name='rank']");
+  const rankOptions = document.querySelector("#member-rank-options");
   const statusSelect = document.querySelector("#member-form [name='status']");
-  if (rankSelect) {
-    const current = rankSelect.value;
+  if (rankInput && rankOptions) {
+    const current = rankInput.value;
     const department = departmentSelect?.value;
     const configuredRanks = state.departmentRanks[department];
     const ranks = Array.isArray(configuredRanks) && configuredRanks.length
       ? configuredRanks.map((name, index) => ({ name, order: index + 1 }))
       : state.ranks;
-    rankSelect.innerHTML = ranks
+    rankOptions.innerHTML = ranks
       .slice()
       .sort((a, b) => Number(a.order) - Number(b.order))
       .map((rank) => `<option value="${escapeHtml(rank.name)}">${escapeHtml(rank.name)}</option>`)
       .join("");
-    if ([...rankSelect.options].some((option) => option.value === current)) rankSelect.value = current;
-    else if (rankSelect.options.length) rankSelect.selectedIndex = 0;
+    if (current) rankInput.value = current;
+    else if (ranks.length) rankInput.value = ranks[0].name;
   }
   if (statusSelect) {
     const current = statusSelect.value;
@@ -731,7 +732,7 @@ async function saveMember(event) {
   member.rank = member.rank || "Paramedic";
   const departmentRanks = state.departmentRanks[member.department];
   const departmentRankOrder = Array.isArray(departmentRanks) ? departmentRanks.indexOf(member.rank) + 1 : 0;
-  member.rankOrder = departmentRankOrder || (rankPreference ? Number(rankPreference.order) : rankHierarchy[normalizeRank(member.rank)] || 10);
+  member.rankOrder = departmentRankOrder || (rankPreference ? Number(rankPreference.order) : rankHierarchy[normalizeRank(member.rank)] || Number(member.rankOrder) || 20);
   member.certifications = member.certifications.split(",").map((item) => item.trim()).filter(Boolean);
   const errorBox = document.querySelector("#form-error");
   errorBox.hidden = true;
@@ -998,18 +999,24 @@ elements.shift.addEventListener("change", (event) => setFilter("shift", event.ta
 elements.certification.addEventListener("change", (event) => setFilter("certification", event.target.value));
 if (elements.memberForm) {
   elements.memberForm.addEventListener("submit", saveMember);
-  const rankSelect = elements.memberForm.elements.rank;
-  if (rankSelect) rankSelect.addEventListener("change", () => {
-    const rank = normalizeRank(rankSelect.value);
-    if ([...rankSelect.options].some((option) => option.value === rank)) rankSelect.value = rank;
+  const rankInput = elements.memberForm.elements.rank;
+  if (rankInput) rankInput.addEventListener("input", () => {
+    const rank = normalizeRank(rankInput.value);
     const departmentRanks = state.departmentRanks[elements.memberForm.elements.department.value];
-    const departmentOrder = Array.isArray(departmentRanks) ? departmentRanks.indexOf(rankSelect.value) + 1 : 0;
-    elements.memberForm.elements.rankOrder.value = departmentOrder || state.ranks.find((item) => item.name === rankSelect.value)?.order || rankHierarchy[rankSelect.value] || 20;
+    const departmentOrder = Array.isArray(departmentRanks) ? departmentRanks.indexOf(rank) + 1 : 0;
+    const globalOrder = state.ranks.find((item) => item.name === rank)?.order;
+    if (departmentOrder || globalOrder || rankHierarchy[rank]) {
+      elements.memberForm.elements.rankOrder.value = departmentOrder || globalOrder || rankHierarchy[rank];
+    }
   });
   elements.memberForm.elements.department.addEventListener("change", () => {
+    const previousRank = rankInput.value;
     populateMemberPreferences();
     const departmentRanks = state.departmentRanks[elements.memberForm.elements.department.value];
-    const rank = rankSelect.value;
+    if (Array.isArray(departmentRanks) && departmentRanks.length && !departmentRanks.includes(previousRank)) {
+      rankInput.value = departmentRanks[0];
+    }
+    const rank = rankInput.value;
     const departmentOrder = Array.isArray(departmentRanks) ? departmentRanks.indexOf(rank) + 1 : 0;
     elements.memberForm.elements.rankOrder.value = departmentOrder || state.ranks.find((item) => item.name === rank)?.order || rankHierarchy[rank] || 20;
   });
