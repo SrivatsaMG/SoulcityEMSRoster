@@ -82,9 +82,9 @@ The repository includes [scripts/google-sheet-sync.gs](./scripts/google-sheet-sy
 
 Use these exact Sheet headers: `ID`, `Name`, `Department`, `Rank`, `Rank order`, `Assignment`, `Unit ID`, `Status`, `Shift`, `Certifications`, `Joined date`, `Discord ID`, `Notes`.
 
-Set `ROSTER_DATA_SOURCE=google_sheet` to make Google Sheets the only roster source. Supabase may remain configured for Discord sign-in and admin authorization, but it is not used for roster reads or writes.
+Supabase is the only live roster and access-permissions store. Google Sheets is not used for ongoing synchronization.
 
-Edits in the Sheet update the website directly. Website edits update the Sheet. Keep Discord IDs and internal notes restricted by sharing the Sheet only with authorized staff.
+Super administrators can run the one-time Sheet migration through `POST /api/roster/migrate-sheet`. Set `GOOGLE_SHEET_SYNC_URL` and `GOOGLE_SHEET_SYNC_SECRET` only for this migration, then remove them afterward.
 
 ## Access control page
 

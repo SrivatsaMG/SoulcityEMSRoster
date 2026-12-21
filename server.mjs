@@ -1,7 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { strFromU8, unzipSync } from "fflate";
@@ -21,8 +21,6 @@ try {
 }
 
 const PUBLIC_DIR = path.join(ROOT, "public");
-const DATA_FILE = path.resolve(ROOT, process.env.ROSTER_FILE || "data/roster.json");
-const ACCESS_FILE = path.resolve(ROOT, process.env.ACCESS_FILE || "data/access.json");
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
@@ -35,14 +33,12 @@ const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const DISCORD_GUILD_ID = process.env.DISCORD_GUILD_ID || "";
 const DISCORD_ADMIN_ROLE_ID = process.env.DISCORD_ADMIN_ROLE_ID || "";
 const SUPER_ADMIN_DISCORD_ID = process.env.SUPER_ADMIN_DISCORD_ID || "1102116373703954513";
-const ROSTER_DATA_SOURCE = (process.env.ROSTER_DATA_SOURCE || "google_sheet").toLowerCase();
 const GOOGLE_SHEET_SYNC_URL = process.env.GOOGLE_SHEET_SYNC_URL || "";
 const GOOGLE_SHEET_SYNC_SECRET = process.env.GOOGLE_SHEET_SYNC_SECRET || "";
 const supabaseOrigin = SUPABASE_URL ? new URL(SUPABASE_URL).origin : "";
 const supabaseAuthEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 const supabaseDatabaseEnabled = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
 const adminRoleCache = new Map();
-let writeQueue = Promise.resolve();
 
 export function memberHasAdminRole(member, roleId) {
   return Boolean(roleId && Array.isArray(member?.roles) && member.roles.includes(roleId));
@@ -505,153 +501,49 @@ async function loadAccessEntries() {
     const rows = await supabaseAccessRequest("GET");
     return rows.map(accessRowToEntry);
   }
-  try {
-    const data = await readFile(ACCESS_FILE, "utf8");
-    const entries = JSON.parse(data);
-    return Array.isArray(entries) ? entries : [];
-  } catch (error) {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  }
+  throw Object.assign(new Error("Supabase database is required to store access permissions."), { status: 503 });
 }
 
 async function saveAccessEntries(entries) {
-  await mkdir(path.dirname(ACCESS_FILE), { recursive: true });
-  await writeFile(ACCESS_FILE, `${JSON.stringify(entries, null, 2)}\n`);
+  if (!supabaseDatabaseEnabled) {
+    throw Object.assign(new Error("Supabase database is required to store access permissions."), { status: 503 });
+  }
+  for (const entry of entries) {
+    await supabaseAccessRequest("POST", { on_conflict: "discord_id" }, accessEntryToRow(entry));
+  }
 }
 
 async function loadRoster() {
-  if (ROSTER_DATA_SOURCE === "google_sheet") {
-    if (!GOOGLE_SHEET_SYNC_URL || !GOOGLE_SHEET_SYNC_SECRET) {
-      throw Object.assign(new Error("Google Sheet roster sync is not configured."), { status: 503 });
-    }
-    let url;
-    try {
-      url = new URL(GOOGLE_SHEET_SYNC_URL);
-      url.searchParams.set("secret", GOOGLE_SHEET_SYNC_SECRET);
-    } catch {
-      throw Object.assign(new Error("GOOGLE_SHEET_SYNC_URL is invalid."), { status: 503 });
-    }
-    let response;
-    try {
-      response = await fetch(url, {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(20_000),
-      });
-    } catch (error) {
-      throw Object.assign(new Error("Google Sheet roster is temporarily unavailable."), {
-        status: 503,
-        cause: error,
-      });
-    }
-    if (!response.ok) {
-      throw Object.assign(new Error(`Google Sheet roster request failed (HTTP ${response.status}).`), {
-        status: 503,
-      });
-    }
-    const payload = await response.json();
-    if (!Array.isArray(payload.members)) {
-      throw Object.assign(new Error("Google Sheet returned invalid roster data."), { status: 502 });
-    }
-    return payload.members;
-  }
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("GET", { order: "rank_order.asc" });
     return rows.map(memberFromRow);
   }
-  if (process.env.VERCEL) {
-    throw Object.assign(new Error("Supabase database credentials are required for Vercel deployments."), {
-      status: 503,
-    });
-  }
-
-  try {
-    const data = await readFile(DATA_FILE, "utf8");
-    const roster = JSON.parse(data);
-    if (!Array.isArray(roster)) throw new Error("Roster data must be a JSON array.");
-    return roster;
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    const seed = await readFile(path.join(ROOT, "data", "roster.json"), "utf8");
-    const roster = JSON.parse(seed);
-    await writeRosterFile(roster);
-    return roster;
-  }
-}
-
-async function writeRosterFile(roster) {
-  await mkdir(path.dirname(DATA_FILE), { recursive: true });
-  const temporaryFile = `${DATA_FILE}.${randomUUID()}.tmp`;
-  await writeFile(temporaryFile, `${JSON.stringify(roster, null, 2)}\n`, { flag: "wx" });
-  await rename(temporaryFile, DATA_FILE);
-}
-
-async function changeRoster(mutator) {
-  const operation = writeQueue.then(async () => {
-    const roster = await loadRoster();
-    const result = mutator(roster);
-    if (result !== null) await writeRosterFile(roster);
-    return result;
-  });
-  writeQueue = operation.catch(() => {});
-  return operation;
+  throw Object.assign(new Error("Supabase database credentials are required."), { status: 503 });
 }
 
 async function addRosterMember(member) {
-  if (ROSTER_DATA_SOURCE === "google_sheet") {
-    await googleSheetRosterRequest({ action: "upsert", member });
-    return member;
-  }
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("POST", {}, memberToRow(member));
     if (!rows[0]) throw Object.assign(new Error("Supabase did not return the saved responder."), { status: 503 });
     return memberFromRow(rows[0]);
   }
-  return changeRoster((roster) => {
-    roster.push(member);
-    return member;
-  });
+  throw Object.assign(new Error("Supabase database is required to save roster members."), { status: 503 });
 }
 
 async function updateRosterMember(id, patch) {
-  if (ROSTER_DATA_SOURCE === "google_sheet") {
-    const roster = await loadRoster();
-    const existing = roster.find((member) => member.id === id);
-    if (!existing) return null;
-    const updated = { ...existing, ...patch };
-    await googleSheetRosterRequest({ action: "upsert", member: updated });
-    return updated;
-  }
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("PATCH", { id: `eq.${id}` }, memberPatchToRow(patch));
     return rows[0] ? memberFromRow(rows[0]) : null;
   }
-  return changeRoster((roster) => {
-    const index = roster.findIndex((member) => member.id === id);
-    if (index < 0) return null;
-    const member = { ...roster[index], ...patch };
-    roster[index] = member;
-    return member;
-  });
+  throw Object.assign(new Error("Supabase database is required to update roster members."), { status: 503 });
 }
 
 async function deleteRosterMember(id) {
-  if (ROSTER_DATA_SOURCE === "google_sheet") {
-    const roster = await loadRoster();
-    if (!roster.some((member) => member.id === id)) return false;
-    await googleSheetRosterRequest({ action: "delete", id });
-    return true;
-  }
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("DELETE", { id: `eq.${id}` });
     return rows.length > 0;
   }
-  return changeRoster((roster) => {
-    const index = roster.findIndex((member) => member.id === id);
-    if (index < 0) return null;
-    roster.splice(index, 1);
-    return true;
-  });
+  throw Object.assign(new Error("Supabase database is required to delete roster members."), { status: 503 });
 }
 
 function parseCsvRows(text) {
@@ -880,9 +772,7 @@ async function applyRosterImport(imported, mode) {
     finalRoster = [...byId.values()];
   }
 
-  if (ROSTER_DATA_SOURCE === "google_sheet") {
-    await googleSheetRosterRequest({ action: "replace", members: finalRoster });
-  } else if (supabaseDatabaseEnabled) {
+  if (supabaseDatabaseEnabled) {
     if (mode === "replace") {
       for (const member of current) {
         if (!finalRoster.some((entry) => entry.id === member.id)) {
@@ -896,7 +786,7 @@ async function applyRosterImport(imported, mode) {
       else await supabaseRosterRequest("POST", {}, memberToRow(member));
     }
   } else {
-    await writeRosterFile(finalRoster);
+    throw Object.assign(new Error("Supabase database is required to save imported roster data."), { status: 503 });
   }
   return finalRoster;
 }
@@ -940,26 +830,7 @@ async function googleSheetRosterRequest(payload) {
 }
 
 async function syncRosterToSheet() {
-  if (ROSTER_DATA_SOURCE === "google_sheet") return;
-  if (!GOOGLE_SHEET_SYNC_URL || !GOOGLE_SHEET_SYNC_SECRET) return;
-  const roster = await loadRoster();
-  try {
-    const response = await fetch(GOOGLE_SHEET_SYNC_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Sheet-Sync-Secret": GOOGLE_SHEET_SYNC_SECRET,
-      },
-      body: JSON.stringify({ action: "replace", members: roster }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!response.ok) {
-      const text = await response.text();
-      console.warn(`Google Sheet sync failed (HTTP ${response.status}): ${text}`);
-    }
-  } catch (error) {
-    console.warn("Google Sheet sync is temporarily unavailable.", error);
-  }
+  return;
 }
 
 function requireSameOrigin(request) {
@@ -1002,43 +873,48 @@ async function handleApi(request, response, url) {
     return true;
   }
 
+  if (url.pathname === "/api/roster/migrate-sheet" && request.method === "POST") {
+    await requireSuperAdmin(request);
+    if (!GOOGLE_SHEET_SYNC_URL || !GOOGLE_SHEET_SYNC_SECRET) {
+      throw Object.assign(new Error("Google Sheet migration settings are not configured."), { status: 503 });
+    }
+    const sheetUrl = new URL(GOOGLE_SHEET_SYNC_URL);
+    sheetUrl.searchParams.set("secret", GOOGLE_SHEET_SYNC_SECRET);
+    const sheetResponse = await fetch(sheetUrl, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!sheetResponse.ok) {
+      throw Object.assign(new Error(`Google Sheet migration failed (HTTP ${sheetResponse.status}).`), { status: 502 });
+    }
+    const sheetPayload = await sheetResponse.json();
+    if (!Array.isArray(sheetPayload.members)) {
+      throw Object.assign(new Error("Google Sheet migration returned invalid roster data."), { status: 502 });
+    }
+    const imported = sheetPayload.members.map((member) => {
+      const validated = validateMember(member);
+      validated.id = member.id || randomUUID();
+      return validated;
+    });
+    const current = await loadRoster();
+    for (const member of imported) {
+      member.id = member.id || randomUUID();
+      const existing = current.some((entry) => entry.id === member.id);
+      if (existing) {
+        await supabaseRosterRequest("PATCH", { id: `eq.${member.id}` }, memberPatchToRow(member));
+      } else {
+        await supabaseRosterRequest("POST", {}, memberToRow(member));
+      }
+    }
+    sendJson(response, 200, { migrated: imported.length });
+    return true;
+  }
+
   if (url.pathname === "/api/sheet-sync" && request.method === "POST") {
     if (!isSheetSyncAuthorized(request)) {
       throw Object.assign(new Error("Invalid Google Sheet sync secret."), { status: 401 });
     }
-    const payload = await readJson(request);
-    if (ROSTER_DATA_SOURCE === "google_sheet") {
-      sendJson(response, 200, { ok: true, source: "google_sheet" });
-      return true;
-    }
-    if (payload.action === "replace") {
-      await syncRosterToSheet();
-      sendJson(response, 200, { ok: true });
-      return true;
-    }
-    if (payload.action === "upsert") {
-      const member = payload.member;
-      if (!member?.id) throw Object.assign(new Error("Sheet member must include an id."), { status: 400 });
-      const existing = (await loadRoster()).find((entry) => entry.id === member.id);
-      if (existing) {
-        const patch = validateMember(member, { partial: true });
-        const updated = await updateRosterMember(member.id, patch);
-        if (!updated) throw Object.assign(new Error("Responder not found."), { status: 404 });
-        sendJson(response, 200, updated);
-      } else {
-        const created = validateMember(member);
-        created.id = member.id;
-        if (!isValidDate(created.joinedAt)) throw Object.assign(new Error("joinedAt must be a valid YYYY-MM-DD date."), { status: 400 });
-        sendJson(response, 201, await addRosterMember(created));
-      }
-      return true;
-    }
-    if (payload.action === "delete") {
-      if (!payload.id) throw Object.assign(new Error("Sheet delete must include an id."), { status: 400 });
-      sendJson(response, 200, { ok: await deleteRosterMember(payload.id) });
-      return true;
-    }
-    throw Object.assign(new Error("Unknown Google Sheet sync action."), { status: 400 });
+    throw Object.assign(new Error("Google Sheet live syncing is disabled. Supabase is the roster source."), { status: 410 });
   }
 
   if (request.method === "GET" && url.pathname === "/api/roster") {
@@ -1090,11 +966,7 @@ async function handleApi(request, response, url) {
         || "",
       discordEnabled: supabaseAuthEnabled,
       roleCheckEnabled: Boolean(DISCORD_GUILD_ID && DISCORD_ADMIN_ROLE_ID),
-      storageBackend: ROSTER_DATA_SOURCE === "google_sheet"
-        ? "google_sheet"
-        : supabaseDatabaseEnabled
-          ? "supabase"
-          : "local",
+      storageBackend: "supabase",
     });
     return true;
   }
@@ -1126,11 +998,7 @@ async function handleApi(request, response, url) {
     if (supabaseDatabaseEnabled) {
       await supabaseAccessRequest("POST", { on_conflict: "discord_id" }, accessEntryToRow(entry));
     } else {
-      const entries = await loadAccessEntries();
-      const index = entries.findIndex((item) => item.discordId === discordId);
-      if (index >= 0) entries[index] = entry;
-      else entries.push(entry);
-      await saveAccessEntries(entries);
+      throw Object.assign(new Error("Supabase database is required to save access permissions."), { status: 503 });
     }
     sendJson(response, 200, entry);
     return true;
@@ -1141,8 +1009,7 @@ async function handleApi(request, response, url) {
     if (supabaseDatabaseEnabled) {
       await supabaseAccessRequest("DELETE", { discord_id: `eq.${accessMatch[1]}` });
     } else {
-      const entries = await loadAccessEntries();
-      await saveAccessEntries(entries.filter((item) => item.discordId !== accessMatch[1]));
+      throw Object.assign(new Error("Supabase database is required to remove access permissions."), { status: 503 });
     }
     sendJson(response, 200, { ok: true });
     return true;

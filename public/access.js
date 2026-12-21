@@ -119,6 +119,16 @@ document.querySelector("#access-list-body").addEventListener("click", async (eve
   }
 });
 
+document.querySelector("#migrate-sheet-button").addEventListener("click", async () => {
+  if (!window.confirm("Copy the current Google Sheet roster into Supabase once?")) return;
+  try {
+    const result = await api("/api/roster/migrate-sheet", { method: "POST", body: "{}" });
+    toast(`Migrated ${result.migrated} roster entries to Supabase.`);
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+
 document.querySelector("#access-signout").addEventListener("click", async () => {
   if (supabase) await supabase.auth.signOut();
   window.location.href = "/";
