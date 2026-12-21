@@ -16,6 +16,8 @@ create table if not exists public.roster_members (
 
 alter table public.roster_members
   drop constraint if exists roster_members_department_check;
+alter table public.roster_members
+  drop constraint if exists roster_members_status_check;
 
 alter table public.roster_members enable row level security;
 revoke all on public.roster_members from anon, authenticated;

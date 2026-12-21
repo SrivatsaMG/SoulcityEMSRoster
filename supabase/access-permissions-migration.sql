@@ -49,3 +49,5 @@ create index if not exists access_audit_logs_created_at_idx
 -- Allow departments to be configured without deleting existing roster entries.
 alter table public.roster_members
   drop constraint if exists roster_members_department_check;
+alter table public.roster_members
+  drop constraint if exists roster_members_status_check;
