@@ -44,6 +44,8 @@ Vercel's filesystem is not persistent, so roster reads and edits require the Sup
 
 The Discord client credentials belong in the Supabase Auth provider settings. The Supabase service-role key must stay server-side; it is never sent to the browser. The anonymous key is public and is used by Supabase Auth in the browser.
 
+Discord user ID `1102116373703954513` is the built-in super administrator. This account receives edit, delete, role-management, Google Sheet sync, internal-note, and unrestricted permissions. Configure `SUPER_ADMIN_DISCORD_ID` to change this owner if needed.
+
 Anyone can sign in with Discord. Only users with the configured Discord role in the configured server can edit roster records. When role IDs are configured, the app requests Discord's `identify` and `guilds.members.read` scopes and verifies that the provider token belongs to the authenticated Supabase user. Role checks are cached for at most one minute.
 
 The table has row-level security enabled and no browser-facing policies. All database reads and writes go through the Node server using the service-role key. Keep actual IDs and keys only in the ignored local `.env`; `.env.example` contains blanks.

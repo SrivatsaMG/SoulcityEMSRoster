@@ -32,6 +32,7 @@ const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || "";
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const DISCORD_GUILD_ID = process.env.DISCORD_GUILD_ID || "";
 const DISCORD_ADMIN_ROLE_ID = process.env.DISCORD_ADMIN_ROLE_ID || "";
+const SUPER_ADMIN_DISCORD_ID = process.env.SUPER_ADMIN_DISCORD_ID || "1102116373703954513";
 const ROSTER_DATA_SOURCE = (process.env.ROSTER_DATA_SOURCE || "supabase").toLowerCase();
 const GOOGLE_SHEET_SYNC_URL = process.env.GOOGLE_SHEET_SYNC_URL || "";
 const GOOGLE_SHEET_SYNC_SECRET = process.env.GOOGLE_SHEET_SYNC_SECRET || "";
@@ -163,8 +164,15 @@ export function discordUserId(user) {
   return user.user_metadata?.provider_id || user.user_metadata?.sub || "";
 }
 
+export function isSuperAdmin(user, superAdminDiscordId = SUPER_ADMIN_DISCORD_ID) {
+  return Boolean(superAdminDiscordId && discordUserId(user) === superAdminDiscordId);
+}
+
 async function hasAdminRole(user, providerToken) {
-  if (!user || !providerToken || !DISCORD_GUILD_ID || !DISCORD_ADMIN_ROLE_ID) return false;
+  if (!user) return false;
+
+  if (isSuperAdmin(user)) return true;
+  if (!providerToken || !DISCORD_GUILD_ID || !DISCORD_ADMIN_ROLE_ID) return false;
 
   const cacheKey = createHash("sha256")
     .update(user.id)
@@ -681,9 +689,17 @@ async function handleApi(request, response, url) {
   if (request.method === "GET" && url.pathname === "/api/me") {
     const user = await authenticateUser(request);
     const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
+    const superAdmin = isSuperAdmin(user);
+    const permissions = superAdmin
+      ? ["edit_roster", "delete_roster", "manage_staff_roles", "sync_google_sheet", "view_internal_notes", "all"]
+      : isAdmin
+        ? ["edit_roster", "view_internal_notes"]
+        : [];
     sendJson(response, 200, {
       authenticated: Boolean(user),
       isAdmin,
+      isSuperAdmin: superAdmin,
+      permissions,
       username: user?.user_metadata?.global_name
         || user?.user_metadata?.full_name
         || user?.user_metadata?.name

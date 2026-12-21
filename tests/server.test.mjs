@@ -5,6 +5,7 @@ import {
   discordUserId,
   isBrowserSupabaseKey,
   isSheetSyncAuthorized,
+  isSuperAdmin,
   memberFromRow,
   memberHasAdminRole,
   memberToRow,
@@ -56,6 +57,14 @@ test("grants admin access only when the configured role is present", () => {
   assert.equal(memberHasAdminRole({ roles: ["admin"] }, ""), false);
   assert.equal(memberHasAdminRole({ roles: "admin" }, "admin"), false);
   assert.equal(memberHasAdminRole(null, "admin"), false);
+});
+
+test("grants full access to the configured super administrator", () => {
+  const superAdmin = {
+    identities: [{ provider: "discord", id: "1102116373703954513" }],
+  };
+  assert.equal(isSuperAdmin(superAdmin), true);
+  assert.equal(isSuperAdmin({ identities: [{ provider: "discord", id: "another-user" }] }), false);
 });
 
 test("maps roster fields to and from Supabase column names", () => {

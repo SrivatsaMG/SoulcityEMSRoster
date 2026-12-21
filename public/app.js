@@ -34,6 +34,8 @@ if (supabaseClient) {
 const state = {
   members: [],
   isAdmin: false,
+  isSuperAdmin: false,
+  permissions: [],
   username: "",
   filters: { query: "", department: "", status: "", shift: "", certification: "" },
 };
@@ -124,6 +126,8 @@ async function loadRoster() {
   try {
     const user = await api("/api/me");
     state.isAdmin = user.isAdmin;
+    state.isSuperAdmin = user.isSuperAdmin;
+    state.permissions = user.permissions || [];
     state.username = user.username;
     renderAuth(user);
 
@@ -166,7 +170,9 @@ function renderAuth(user) {
   logout.hidden = !user.authenticated;
   logout.title = user.username ? `Signed in as ${user.username}` : "Sign out";
   account.hidden = !user.authenticated;
-  account.textContent = user.username ? `Signed in as ${user.username}` : "";
+  account.textContent = user.username
+    ? `${state.isSuperAdmin ? "Super admin · " : ""}${user.username}`
+    : "";
   add.hidden = !state.isAdmin;
   document.querySelector(".manage-heading").hidden = !state.isAdmin;
 }
