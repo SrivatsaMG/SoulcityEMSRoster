@@ -698,11 +698,11 @@ function openEditor(member) {
   form.elements.name.value = member?.name || "";
   form.elements.department.value = member?.department || "EMS";
   populateMemberPreferences();
-  const normalizedRank = normalizeRank(member?.rank);
-  if ([...form.elements.rank.options].some((option) => option.value === normalizedRank)) form.elements.rank.value = normalizedRank;
+  const normalizedRank = member?.rank || state.departmentRanks[form.elements.department.value]?.[0] || state.ranks[0]?.name || "Paramedic";
+  form.elements.rank.value = normalizedRank;
   const configuredRanks = state.departmentRanks[form.elements.department.value];
   const departmentRankOrder = Array.isArray(configuredRanks) ? configuredRanks.indexOf(form.elements.rank.value) + 1 : 0;
-  form.elements.rankOrder.value = departmentRankOrder || state.ranks.find((rank) => rank.name === form.elements.rank.value)?.order || rankHierarchy[normalizedRank] || member?.rankOrder || 10;
+  form.elements.rankOrder.value = departmentRankOrder || state.ranks.find((rank) => rank.name === form.elements.rank.value)?.order || rankHierarchy[normalizeRank(normalizedRank)] || member?.rankOrder || 10;
   form.elements.assignment.value = member?.assignment || "";
   form.elements.unitId.value = member?.unitId || "";
   form.elements.status.value = member?.status || "Active";
