@@ -38,6 +38,7 @@ const state = {
   permissions: [],
   columnOrder: ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"],
   hiddenColumns: [],
+  rowOrder: [],
   username: "",
   filters: { query: "", department: "", status: "", shift: "", certification: "" },
 };
@@ -176,9 +177,11 @@ async function loadRoster() {
       const layout = await api("/api/roster-layout");
       if (Array.isArray(layout.columnOrder)) state.columnOrder = layout.columnOrder;
       if (Array.isArray(layout.hiddenColumns)) state.hiddenColumns = layout.hiddenColumns;
+      if (Array.isArray(layout.rowOrder)) state.rowOrder = layout.rowOrder;
     } catch {
       state.columnOrder = ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"];
       state.hiddenColumns = [];
+      state.rowOrder = [];
     }
 
     const roster = await api("/api/roster");
@@ -265,7 +268,16 @@ function filteredMembers() {
       && (!state.filters.status || member.status === state.filters.status)
       && (!state.filters.shift || member.shift === state.filters.shift)
       && (!state.filters.certification || (member.certifications || []).includes(state.filters.certification));
-  }).sort((a, b) => a.department.localeCompare(b.department) || a.rankOrder - b.rankOrder || a.name.localeCompare(b.name));
+  }).sort((a, b) => {
+    if (state.rowOrder.length) {
+      const aIndex = state.rowOrder.indexOf(a.id);
+      const bIndex = state.rowOrder.indexOf(b.id);
+      if (aIndex >= 0 && bIndex >= 0) return aIndex - bIndex;
+      if (aIndex >= 0) return -1;
+      if (bIndex >= 0) return 1;
+    }
+    return a.department.localeCompare(b.department) || a.rankOrder - b.rankOrder || a.name.localeCompare(b.name);
+  });
 }
 
 function initials(name) {
@@ -304,7 +316,7 @@ async function saveRosterLayout(layout) {
   try {
     await api("/api/roster-layout", {
       method: "PUT",
-      body: JSON.stringify(layout),
+      body: JSON.stringify({ ...layout, rowOrder: state.rowOrder }),
     });
     state.columnOrder = layout.columnOrder;
     state.hiddenColumns = layout.hiddenColumns;
@@ -359,7 +371,8 @@ function renderMemberRow(member, index) {
     const column = rosterColumns[key];
     return `<td class="${column.className || ""}">${column.value(member, index)}</td>`;
   }).join("");
-  return `<tr class="member-row" data-id="${escapeHtml(member.id)}" tabindex="0" aria-label="View ${escapeHtml(member.name)} profile">
+  const movable = state.isSuperAdmin || state.permissions.includes("manage_roster_layout");
+  return `<tr class="member-row" data-id="${escapeHtml(member.id)}" tabindex="0"${movable ? ' draggable="true"' : ""} aria-label="View ${escapeHtml(member.name)} profile">
     ${cells}
     ${state.isAdmin ? `<td><button class="button button-outline manage-button" type="button" data-action="edit" data-id="${escapeHtml(member.id)}">Edit</button></td>` : ""}
   </tr>`;
@@ -380,23 +393,53 @@ function renderRoster() {
   }
   elements.emptyState.hidden = true;
 
-  const groups = [];
-  for (const member of members) {
-    const label = `${member.department} / ${member.rank}`;
-    let group = groups[groups.length - 1];
-    if (!group || group.label !== label) {
-      group = { label, members: [] };
-      groups.push(group);
-    }
-    group.members.push(member);
-  }
   let index = 0;
-  elements.rosterBody.innerHTML = groups.map((group) => {
-    const columnCount = visibleRosterColumns().length + (state.isAdmin ? 1 : 0);
-    const heading = `<tr class="group-row"><td colspan="${columnCount}">${escapeHtml(group.label)}<span class="group-count">${group.members.length} ${group.members.length === 1 ? "MEMBER" : "MEMBERS"}</span></td></tr>`;
-    const rows = group.members.map((member) => renderMemberRow(member, index++)).join("");
-    return heading + rows;
-  }).join("");
+  elements.rosterBody.innerHTML = members.map((member) => renderMemberRow(member, index++)).join("");
+  bindRowDrag();
+}
+
+async function saveRowOrder(rowOrder) {
+  try {
+    await api("/api/roster-layout", {
+      method: "PUT",
+      body: JSON.stringify({
+        columnOrder: state.columnOrder,
+        hiddenColumns: state.hiddenColumns,
+        rowOrder,
+      }),
+    });
+    state.rowOrder = rowOrder;
+    showToast("Roster row order saved.");
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+function bindRowDrag() {
+  if (!state.isSuperAdmin && !state.permissions.includes("manage_roster_layout")) return;
+  let draggedId = "";
+  document.querySelectorAll("#roster-body tr.member-row").forEach((row) => {
+    row.addEventListener("dragstart", () => {
+      draggedId = row.dataset.id;
+      row.classList.add("row-dragging");
+    });
+    row.addEventListener("dragend", () => row.classList.remove("row-dragging"));
+    row.addEventListener("dragover", (event) => event.preventDefault());
+    row.addEventListener("drop", async (event) => {
+      event.preventDefault();
+      const targetId = row.dataset.id;
+      if (!draggedId || draggedId === targetId) return;
+      const visibleIds = [...document.querySelectorAll("#roster-body tr.member-row")].map((item) => item.dataset.id);
+      const sourceIndex = visibleIds.indexOf(draggedId);
+      const targetIndex = visibleIds.indexOf(targetId);
+      if (sourceIndex < 0 || targetIndex < 0) return;
+      visibleIds.splice(sourceIndex, 1);
+      visibleIds.splice(targetIndex, 0, draggedId);
+      const remainingIds = state.members.map((member) => member.id).filter((id) => !visibleIds.includes(id));
+      await saveRowOrder([...visibleIds, ...remainingIds]);
+      renderRoster();
+    });
+  });
 }
 
 function clearFilters() {
@@ -653,7 +696,7 @@ if (columnForm) columnForm.addEventListener("submit", async (event) => {
   try {
     await api("/api/roster-layout", {
       method: "PUT",
-      body: JSON.stringify(layout),
+      body: JSON.stringify({ ...layout, rowOrder: state.rowOrder }),
     });
     state.columnOrder = layout.columnOrder;
     state.hiddenColumns = layout.hiddenColumns;

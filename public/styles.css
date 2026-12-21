@@ -65,6 +65,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .column-arrow:hover { border-color: var(--brand-blue); }
 .roster-table th[data-column] { cursor: grab; }
 .roster-table th.column-dragging { opacity: .45; }
+.roster-table tr.member-row[draggable="true"] { cursor: grab; }
+.roster-table tr.row-dragging { opacity: .45; }
 .access-card { margin-top: 18px; border: 1px solid var(--line); border-radius: 14px; background: rgba(16,24,45,.88); overflow: hidden; }
 .access-form { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto; gap: 12px; align-items: end; padding: 18px; border-bottom: 1px solid var(--line); }
 .access-form label { display: grid; gap: 7px; color: var(--muted); font-size: 11px; }

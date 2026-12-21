@@ -539,6 +539,7 @@ async function loadRosterLayout() {
   return rows[0]?.value || {
     columnOrder: ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"],
     hiddenColumns: [],
+    rowOrder: [],
   };
 }
 
@@ -1101,9 +1102,13 @@ async function handleApi(request, response, url) {
     if (!Array.isArray(layout.hiddenColumns) || layout.hiddenColumns.some((key) => !allowed.has(key))) {
       throw Object.assign(new Error("Invalid hidden roster columns."), { status: 400 });
     }
+    if (layout.rowOrder !== undefined && (!Array.isArray(layout.rowOrder) || layout.rowOrder.some((id) => typeof id !== "string"))) {
+      throw Object.assign(new Error("Invalid roster row order."), { status: 400 });
+    }
     await saveRosterLayout({
       columnOrder: [...new Set(layout.columnOrder)],
       hiddenColumns: [...new Set(layout.hiddenColumns)],
+      rowOrder: Array.isArray(layout.rowOrder) ? [...new Set(layout.rowOrder)] : [],
     });
     sendJson(response, 200, { ok: true });
     return true;
