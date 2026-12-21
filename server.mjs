@@ -1878,6 +1878,7 @@ async function serveStatic(response, pathname) {
 
   const files = {
     "/": ["index.html", "text/html; charset=utf-8"],
+    "/radio.html": ["radio.html", "text/html; charset=utf-8"],
     "/loa.html": ["loa.html", "text/html; charset=utf-8"],
     "/loa.js": ["loa.js", "text/javascript; charset=utf-8"],
     "/requests.html": ["requests.html", "text/html; charset=utf-8"],
