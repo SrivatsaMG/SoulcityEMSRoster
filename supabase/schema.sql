@@ -32,6 +32,8 @@ create index if not exists roster_members_rank_order_idx
 create table if not exists public.access_permissions (
   discord_id text primary key,
   display_name text not null default '',
+  manage_access boolean not null default false,
+  manage_requests boolean not null default false,
   edit_roster boolean not null default false,
   delete_roster boolean not null default false,
   manage_staff_roles boolean not null default false,
@@ -42,6 +44,9 @@ create table if not exists public.access_permissions (
 
 alter table public.access_permissions
   add column if not exists manage_roster_layout boolean not null default false;
+alter table public.access_permissions
+  add column if not exists manage_access boolean not null default false,
+  add column if not exists manage_requests boolean not null default false;
 
 alter table public.access_permissions enable row level security;
 revoke all on public.access_permissions from anon, authenticated;

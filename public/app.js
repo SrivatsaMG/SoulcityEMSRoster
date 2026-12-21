@@ -174,9 +174,9 @@ async function loadRoster() {
     state.canEditRoster = state.isSuperAdmin || state.permissions.includes("edit_roster");
     state.canDeleteRoster = state.isSuperAdmin || state.permissions.includes("delete_roster");
     const accessPageButton = document.querySelector("#access-page-button");
-    if (accessPageButton) accessPageButton.hidden = !user.isSuperAdmin;
+    if (accessPageButton) accessPageButton.hidden = !user.isSuperAdmin && !state.permissions.includes("manage_access");
     const requestsPageButton = document.querySelector("#requests-page-button");
-    if (requestsPageButton) requestsPageButton.hidden = !user.isSuperAdmin && !state.permissions.includes("manage_staff_roles");
+    if (requestsPageButton) requestsPageButton.hidden = !user.isSuperAdmin && !state.permissions.includes("manage_requests");
     state.username = user.username;
     renderAuth(user);
 

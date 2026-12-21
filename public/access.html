@@ -4,10 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Access Control - Soulcity EMS</title>
-    <link rel="stylesheet" href="/styles.css?v=7">
+    <link rel="stylesheet" href="/styles.css?v=8">
     <script src="/supabase.js" defer></script>
     <script src="/config.js" defer></script>
-    <script src="/access.js?v=6" defer></script>
+    <script src="/access.js?v=7" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -38,6 +38,8 @@
               <input id="role-name" maxlength="100" required placeholder="e.g. Roster Editor">
             </label>
             <div class="role-permissions" id="role-permissions">
+              <label><input type="checkbox" value="manage_access"> Manage access</label>
+              <label><input type="checkbox" value="manage_requests"> Manage LOA/resignation requests</label>
               <label><input type="checkbox" value="edit_roster"> Edit roster</label>
               <label><input type="checkbox" value="delete_roster"> Delete entries</label>
               <label><input type="checkbox" value="manage_staff_roles"> Manage staff roles</label>
@@ -65,6 +67,8 @@
             <button class="button button-outline" id="migrate-sheet-button" type="button">One-time Google Sheet → Supabase migration</button>
           </div>
           <div class="access-permissions-form" id="access-permissions-form">
+            <label><input type="checkbox" value="manage_access"> Manage access</label>
+            <label><input type="checkbox" value="manage_requests"> Manage requests</label>
             <label><input type="checkbox" value="edit_roster"> Edit roster</label>
             <label><input type="checkbox" value="delete_roster"> Delete entries</label>
             <label><input type="checkbox" value="manage_staff_roles"> Manage staff roles</label>
@@ -79,6 +83,8 @@
                   <th>User</th>
                   <th>Roles</th>
                   <th>Effective access</th>
+                  <th>Direct: access</th>
+                  <th>Direct: requests</th>
                   <th>Direct: edit</th>
                   <th>Direct: delete</th>
                   <th>Direct: roles</th>

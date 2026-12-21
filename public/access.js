@@ -56,7 +56,7 @@ async function loadUsers() {
   const body = document.querySelector("#access-list-body");
   renderRoles();
   if (!accessUsers.length) {
-    body.innerHTML = '<tr><td colspan="10" class="access-empty">No users have been granted custom access yet.</td></tr>';
+    body.innerHTML = '<tr><td colspan="12" class="access-empty">No users have been granted custom access yet.</td></tr>';
     return;
   }
   body.innerHTML = accessUsers.map((entry) => `
@@ -64,7 +64,7 @@ async function loadUsers() {
       <td><strong>${escapeHtml(entry.displayName || entry.discordId)}</strong><br><span class="account-name">${escapeHtml(entry.discordId)}</span></td>
       <td>${roles.map((role) => `<label class="role-row-check"><input type="checkbox" ${(entry.roleIds || []).includes(role.id) ? "checked" : ""} data-user-role="${escapeHtml(role.id)}" data-discord-id="${escapeHtml(entry.discordId)}"> ${escapeHtml(role.name)}</label>`).join("") || "—"}</td>
       <td>${renderEffectivePermissions(entry)}</td>
-      ${["edit_roster", "delete_roster", "manage_staff_roles", "manage_roster_layout", "sync_google_sheet", "view_internal_notes"].map((key) =>
+      ${["manage_access", "manage_requests", "edit_roster", "delete_roster", "manage_staff_roles", "manage_roster_layout", "sync_google_sheet", "view_internal_notes"].map((key) =>
         `<td><input type="checkbox" ${entry.permissions[key] ? "checked" : ""} data-user-permission="${escapeHtml(key)}" data-discord-id="${escapeHtml(entry.discordId)}"></td>`
       ).join("")}
       <td><button class="button button-danger" type="button" data-remove-user="${escapeHtml(entry.discordId)}">Remove</button></td>
@@ -88,6 +88,8 @@ async function saveEntry(discordId, displayName, permissions, roleIds = []) {
 let roles = [];
 let accessUsers = [];
 const permissionLabels = {
+  manage_access: "Manage access",
+  manage_requests: "Manage requests",
   edit_roster: "Edit roster",
   delete_roster: "Delete entries",
   manage_staff_roles: "Manage staff roles",
@@ -258,7 +260,7 @@ document.querySelector("#access-signout").addEventListener("click", async () => 
 async function initialize() {
   try {
     const me = await api("/api/me");
-    if (!me.isSuperAdmin) {
+    if (!me.isSuperAdmin && !me.permissions?.includes("manage_access")) {
       window.location.href = "/";
       return;
     }

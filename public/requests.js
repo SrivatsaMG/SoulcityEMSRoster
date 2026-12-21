@@ -82,7 +82,7 @@ document.querySelector("#requests-list").addEventListener("click", async (event)
 async function initialize() {
   try {
     const me = await api("/api/me");
-    if (!me.isSuperAdmin && !me.permissions?.includes("manage_staff_roles")) {
+    if (!me.isSuperAdmin && !me.permissions?.includes("manage_requests")) {
       document.querySelector("#requests-list").innerHTML = '<section class="access-card">Not found.</section>';
       return;
     }

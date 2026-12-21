@@ -10,7 +10,9 @@ create table if not exists public.access_roles (
 );
 
 alter table public.access_permissions
-  add column if not exists role_ids text[] not null default '{}';
+  add column if not exists role_ids text[] not null default '{}',
+  add column if not exists manage_access boolean not null default false,
+  add column if not exists manage_requests boolean not null default false;
 
 alter table public.access_roles enable row level security;
 revoke all on public.access_roles from anon, authenticated;

@@ -222,6 +222,14 @@ async function requireSuperAdmin(request) {
   return user;
 }
 
+async function requireAccessManager(request) {
+  const user = await authenticateUser(request);
+  if (!isSuperAdmin(user) && !await hasPermission(user, "manage_access", getDiscordProviderToken(request))) {
+    throw Object.assign(new Error("Only users granted Manage access can manage access control."), { status: 403 });
+  }
+  return user;
+}
+
 async function hasAdminRole(user, providerToken) {
   if (!user) return false;
 
@@ -455,6 +463,8 @@ async function supabaseRosterRequest(method, filters = {}, body) {
 }
 
 const ACCESS_PERMISSION_KEYS = [
+  "manage_access",
+  "manage_requests",
   "edit_roster",
   "delete_roster",
   "manage_staff_roles",
@@ -479,6 +489,8 @@ function accessEntryToRow(entry) {
   return {
     discord_id: entry.discordId,
     display_name: entry.displayName || "",
+    manage_access: Boolean(permissions.manage_access),
+    manage_requests: Boolean(permissions.manage_requests),
     edit_roster: Boolean(permissions.edit_roster),
     delete_roster: Boolean(permissions.delete_roster),
     manage_staff_roles: Boolean(permissions.manage_staff_roles),
@@ -1301,7 +1313,7 @@ async function handleApi(request, response, url) {
       department: rosterMember?.department || "",
     };
     const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request))
-      || await hasPermission(user, "manage_staff_roles", getDiscordProviderToken(request));
+      || await hasPermission(user, "manage_requests", getDiscordProviderToken(request));
     const superAdmin = isSuperAdmin(user);
     if (isAdmin || superAdmin) {
       const rows = await supabaseLoaRequest("GET", { order: "created_at.desc" });
@@ -1318,7 +1330,7 @@ async function handleApi(request, response, url) {
     const user = await authenticateUser(request);
     if (!user) throw Object.assign(new Error("Sign in with Discord to process LOA requests."), { status: 401 });
     const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request))
-      || await hasPermission(user, "manage_staff_roles", getDiscordProviderToken(request));
+      || await hasPermission(user, "manage_requests", getDiscordProviderToken(request));
     if (!isAdmin && !isSuperAdmin(user)) {
       throw Object.assign(new Error("Only roster administrators can approve or reject LOA requests."), { status: 403 });
     }
@@ -1378,7 +1390,7 @@ async function handleApi(request, response, url) {
   }
 
   if (url.pathname === "/api/access-roles" && ["GET", "POST"].includes(request.method)) {
-    await requireSuperAdmin(request);
+    await requireAccessManager(request);
     if (request.method === "GET") {
       sendJson(response, 200, { roles: await loadRoles() });
       return true;
@@ -1408,7 +1420,7 @@ async function handleApi(request, response, url) {
 
   const roleMatch = url.pathname.match(/^\/api\/access-roles\/([a-zA-Z0-9_-]+)$/);
   if (roleMatch && request.method === "DELETE") {
-    await requireSuperAdmin(request);
+    await requireAccessManager(request);
     const entries = await loadAccessEntries();
     for (const entry of entries) {
       if (!entry.roleIds.includes(roleMatch[1])) continue;
@@ -1535,9 +1547,9 @@ async function handleApi(request, response, url) {
     const superAdmin = isSuperAdmin(user);
     let permissions = [];
     if (superAdmin) {
-      permissions = ["edit_roster", "delete_roster", "manage_staff_roles", "manage_roster_layout", "sync_google_sheet", "view_internal_notes", "all"];
+      permissions = [...ACCESS_PERMISSION_KEYS, "all"];
     } else {
-      for (const permission of ["edit_roster", "delete_roster", "manage_staff_roles", "manage_roster_layout", "sync_google_sheet", "view_internal_notes"]) {
+      for (const permission of ACCESS_PERMISSION_KEYS) {
         if (await hasPermission(user, permission, getDiscordProviderToken(request))) permissions.push(permission);
       }
     }
@@ -1563,14 +1575,14 @@ async function handleApi(request, response, url) {
   }
 
   if (url.pathname === "/api/access" && request.method === "GET") {
-    await requireSuperAdmin(request);
+    await requireAccessManager(request);
     sendJson(response, 200, { users: await loadAccessEntries() });
     return true;
   }
 
   const accessMatch = url.pathname.match(/^\/api\/access\/([0-9]+)$/);
   if (accessMatch && request.method === "PUT") {
-    await requireSuperAdmin(request);
+    await requireAccessManager(request);
     const discordId = accessMatch[1];
     const payload = await readJson(request);
     if (typeof payload.displayName !== "string" || payload.displayName.length > 100) {
@@ -1604,7 +1616,7 @@ async function handleApi(request, response, url) {
   }
 
   if (accessMatch && request.method === "DELETE") {
-    await requireSuperAdmin(request);
+    await requireAccessManager(request);
     if (supabaseDatabaseEnabled) {
       await supabaseAccessRequest("DELETE", { discord_id: `eq.${accessMatch[1]}` });
     } else {
