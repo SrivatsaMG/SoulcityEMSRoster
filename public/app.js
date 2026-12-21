@@ -43,6 +43,7 @@ const state = {
   rankGroupOrder: [],
   ranks: [],
   statuses: [],
+  departments: ["EMS", "Medical Command"],
   username: "",
   filters: { query: "", department: "", status: "", shift: "", certification: "" },
 };
@@ -197,9 +198,11 @@ async function loadRoster() {
       const preferences = await api("/api/preferences");
       state.ranks = preferences.ranks || [];
       state.statuses = preferences.statuses || [];
+      state.departments = preferences.departments || ["EMS", "Medical Command"];
     } catch {
       state.ranks = [];
       state.statuses = [];
+      state.departments = ["EMS", "Medical Command"];
     }
 
     const roster = await api("/api/roster");
@@ -265,16 +268,22 @@ function renderAuth(user) {
 
 function populateFilters() {
   const selectedDepartment = elements.department.value;
+  const selectedStatus = elements.status.value;
   const selectedCertification = elements.certification.value;
-  const departments = [...new Set(state.members.map((member) => member.department))].sort();
+  const departments = [...new Set([...state.departments, ...state.members.map((member) => member.department)])].sort();
+  const statuses = [...new Set([...(state.statuses || []).map((status) => status.name), ...state.members.map((member) => member.status)])].sort();
   const certifications = [...new Set(state.members.flatMap((member) => member.certifications || []))].sort();
   elements.department.innerHTML = '<option value="">All departments</option>' +
     departments.map((department) => `<option value="${escapeHtml(department)}">${escapeHtml(department)}</option>`).join("");
+  elements.status.innerHTML = '<option value="">All statuses</option>' +
+    statuses.map((status) => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`).join("");
   elements.certification.innerHTML = '<option value="">All certifications</option>' +
     certifications.map((certification) => `<option value="${escapeHtml(certification)}">${escapeHtml(certification)}</option>`).join("");
   elements.department.value = departments.includes(selectedDepartment) ? selectedDepartment : "";
+  elements.status.value = statuses.includes(selectedStatus) ? selectedStatus : "";
   elements.certification.value = certifications.includes(selectedCertification) ? selectedCertification : "";
   state.filters.department = elements.department.value;
+  state.filters.status = elements.status.value;
   state.filters.certification = elements.certification.value;
 }
 
@@ -617,6 +626,13 @@ function showDoc(key) {
 }
 
 function populateMemberPreferences() {
+  const departmentSelect = elements.memberForm?.elements.department;
+  if (departmentSelect) {
+    const current = departmentSelect.value;
+    const departments = [...new Set([...state.departments, ...state.members.map((member) => member.department)])];
+    departmentSelect.innerHTML = departments.map((department) => `<option value="${escapeHtml(department)}">${escapeHtml(department)}</option>`).join("");
+    if ([...departmentSelect.options].some((option) => option.value === current)) departmentSelect.value = current;
+  }
   const rankSelect = document.querySelector("#member-form [name='rank']");
   const statusSelect = document.querySelector("#member-form [name='status']");
   if (rankSelect) {
@@ -847,9 +863,11 @@ function preferenceDialogItem(type, item, index) {
 function openPreferenceDialog() {
   const rankList = document.querySelector("#rank-preference-list");
   const statusList = document.querySelector("#status-preference-list");
-  if (!rankList || !statusList) return;
+  const departmentList = document.querySelector("#department-preference-list");
+  if (!rankList || !statusList || !departmentList) return;
   rankList.innerHTML = state.ranks.map((item, index) => preferenceDialogItem("rank", item, index)).join("");
   statusList.innerHTML = state.statuses.map((item, index) => preferenceDialogItem("status", item, index)).join("");
+  departmentList.innerHTML = state.departments.map((name, index) => preferenceDepartmentItem(name, index)).join("");
   document.querySelector("#preference-dialog")?.showModal();
 }
 
@@ -869,6 +887,16 @@ if (addStatusPreference) addStatusPreference.addEventListener("click", () => {
   list.insertAdjacentHTML("beforeend", preferenceDialogItem("status", { name: "", color: "#ffffff", textColor: "#111111" }, 0));
 });
 
+function preferenceDepartmentItem(name, index) {
+  return `<div class="preference-item department-item"><span>${index + 1}</span><input type="text" value="${escapeHtml(name)}" maxlength="100" aria-label="Department name"><button type="button" class="column-arrow" data-remove-preference aria-label="Remove department">×</button></div>`;
+}
+
+document.querySelector("#add-department-preference")?.addEventListener("click", () => {
+  const list = document.querySelector("#department-preference-list");
+  const index = list.querySelectorAll(".preference-item").length;
+  list.insertAdjacentHTML("beforeend", preferenceDepartmentItem("", index));
+});
+
 document.querySelector("#preference-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const ranks = [...document.querySelectorAll("#rank-preference-list .preference-item")].map((item, index) => ({
@@ -880,15 +908,19 @@ document.querySelector("#preference-form")?.addEventListener("submit", async (ev
     color: item.querySelectorAll("input")[0].value,
     textColor: item.querySelectorAll("input")[2].value,
   })).filter((item) => item.name);
+  const departments = [...document.querySelectorAll("#department-preference-list .preference-item input")].map((input) => input.value.trim()).filter(Boolean);
   try {
     await api("/api/preferences", {
       method: "PUT",
-      body: JSON.stringify({ ranks, statuses }),
+      body: JSON.stringify({ ranks, statuses, departments }),
     });
     state.ranks = ranks;
     state.statuses = statuses;
+    state.departments = departments;
     document.querySelector("#preference-dialog")?.close();
     populateMemberPreferences();
+    populateFilters();
+    renderRoster();
     showToast("Ranks and statuses saved.");
   } catch (error) {
     showToast(error.message, true);

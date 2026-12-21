@@ -45,3 +45,7 @@ revoke all on public.access_audit_logs from anon, authenticated;
 grant all on public.access_audit_logs to service_role;
 create index if not exists access_audit_logs_created_at_idx
   on public.access_audit_logs (created_at desc);
+
+-- Allow departments to be configured without deleting existing roster entries.
+alter table public.roster_members
+  drop constraint if exists roster_members_department_check;

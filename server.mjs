@@ -25,8 +25,6 @@ const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 const ROLE_CHECK_CACHE_MS = 60 * 1000;
-const VALID_STATUSES = new Set(["Active", "Suspended", "LOA", "Inactive", "Vacant", "Spc. Course", "Reserve"]);
-const VALID_DEPARTMENTS = new Set(["EMS", "Medical Command"]);
 const RANK_HIERARCHY = Object.freeze({
   "Director": 1,
   "Assistant Director": 2,
@@ -94,13 +92,9 @@ export function validateMember(input, { partial = false } = {}) {
     result.certifications = [...new Set(input.certifications.map((item) => item.trim()))];
   }
 
-  if (result.status && !VALID_STATUSES.has(result.status)) {
-    throw new Error("status must be Active, Reserve, or LOA.");
-  }
+  if (result.status && result.status.length > 100) throw new Error("status must be at most 100 characters.");
 
-  if (result.department && !VALID_DEPARTMENTS.has(result.department)) {
-    throw new Error("department must be EMS or Medical Command.");
-  }
+  if (result.department && result.department.length > 100) throw new Error("department must be at most 100 characters.");
 
   if (result.rank && result.rank.length > 100) throw new Error("rank must be at most 100 characters.");
   if (result.rank) {
@@ -1418,17 +1412,23 @@ async function handleApi(request, response, url) {
         { name: "Vacant", color: "#ffffff", textColor: "#111111" },
         { name: "Spc. Course", color: "#d8f4e4", textColor: "#111111" },
       ]);
-      sendJson(response, 200, { ranks, statuses });
+      const departments = await loadSitePreference("roster_departments", ["EMS", "Medical Command"]);
+      sendJson(response, 200, { ranks, statuses, departments });
       return true;
     }
     requireSameOrigin(request);
     await requirePermission(request, "manage_roster_layout");
     const payload = await readJson(request);
-    if (!Array.isArray(payload.ranks) || !Array.isArray(payload.statuses)) {
-      throw Object.assign(new Error("Ranks and statuses must be arrays."), { status: 400 });
+    if (!Array.isArray(payload.ranks) || !Array.isArray(payload.statuses) || !Array.isArray(payload.departments)) {
+      throw Object.assign(new Error("Ranks, statuses, and departments must be arrays."), { status: 400 });
+    }
+    const departments = [...new Set(payload.departments.map((item) => String(item).trim()).filter(Boolean))];
+    if (!departments.length || departments.some((name) => name.length > 100)) {
+      throw Object.assign(new Error("Add at least one department name (up to 100 characters each)."), { status: 400 });
     }
     await saveSitePreference("roster_ranks", payload.ranks);
     await saveSitePreference("roster_statuses", payload.statuses);
+    await saveSitePreference("roster_departments", departments);
     sendJson(response, 200, { ok: true });
     return true;
   }
