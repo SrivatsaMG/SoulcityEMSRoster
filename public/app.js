@@ -251,6 +251,13 @@ function populateFilters() {
     statuses.map((status) => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`).join("");
   elements.certification.innerHTML = '<option value="">All certifications</option>' +
     certifications.map((certification) => `<option value="${escapeHtml(certification)}">${escapeHtml(certification)}</option>`).join("");
+  const importDepartment = document.querySelector("#import-department");
+  if (importDepartment) {
+    const selectedImportDepartment = importDepartment.value;
+    importDepartment.innerHTML = '<option value="">Keep spreadsheet departments (SAMS defaults to EMS)</option>' +
+      departments.map((department) => `<option value="${escapeHtml(department)}">${escapeHtml(department)}</option>`).join("");
+    if (departments.includes(selectedImportDepartment)) importDepartment.value = selectedImportDepartment;
+  }
   elements.department.value = departments.includes(selectedDepartment) ? selectedDepartment : "";
   elements.status.value = statuses.includes(selectedStatus) ? selectedStatus : "";
   elements.certification.value = certifications.includes(selectedCertification) ? selectedCertification : "";
@@ -747,6 +754,7 @@ if (importForm) importForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const file = document.querySelector("#import-file").files[0];
   const mode = document.querySelector("#import-mode").value;
+  const department = document.querySelector("#import-department").value;
   const errorBox = document.querySelector("#import-error");
   errorBox.hidden = true;
   if (!file) {
@@ -773,7 +781,7 @@ if (importForm) importForm.addEventListener("submit", async (event) => {
     });
     const result = await api("/api/roster/import", {
       method: "POST",
-      body: JSON.stringify({ fileName: file.name, base64, mode }),
+      body: JSON.stringify({ fileName: file.name, base64, mode, department }),
     });
     document.querySelector("#import-dialog").close();
     showToast(`Imported ${result.imported} responder${result.imported === 1 ? "" : "s"}.`);

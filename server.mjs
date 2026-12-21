@@ -1779,6 +1779,14 @@ async function handleApi(request, response, url) {
       throw Object.assign(new Error("mode must be append or replace."), { status: 400 });
     }
     const imported = await parseRosterImport(payload.fileName, payload.base64);
+    if (typeof payload.department === "string" && payload.department.trim()) {
+      const departments = await loadSitePreference("roster_departments", ["EMS", "Medical Command"]);
+      const targetDepartment = payload.department.trim();
+      if (!departments.includes(targetDepartment)) {
+        throw Object.assign(new Error("The selected import department is no longer configured. Refresh the page and try again."), { status: 400 });
+      }
+      for (const member of imported) member.department = targetDepartment;
+    }
     const roster = await applyRosterImport(imported, payload.mode);
     sendJson(response, 200, {
       imported: imported.length,
