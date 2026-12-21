@@ -300,13 +300,58 @@ function visibleRosterColumns() {
   return state.columnOrder.filter((key) => !state.hiddenColumns.includes(key) && rosterColumns[key]);
 }
 
+async function saveRosterLayout(layout) {
+  try {
+    await api("/api/roster-layout", {
+      method: "PUT",
+      body: JSON.stringify(layout),
+    });
+    state.columnOrder = layout.columnOrder;
+    state.hiddenColumns = layout.hiddenColumns;
+    renderRoster();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+function bindDirectColumnDrag(header) {
+  let draggedKey = "";
+  header.querySelectorAll("th[data-column]").forEach((th) => {
+    th.addEventListener("dragstart", () => {
+      draggedKey = th.dataset.column;
+      th.classList.add("column-dragging");
+    });
+    th.addEventListener("dragend", () => th.classList.remove("column-dragging"));
+    th.addEventListener("dragover", (event) => event.preventDefault());
+    th.addEventListener("drop", async (event) => {
+      event.preventDefault();
+      const targetKey = th.dataset.column;
+      if (!draggedKey || draggedKey === targetKey) return;
+      const order = [...state.columnOrder];
+      const sourceIndex = order.indexOf(draggedKey);
+      const targetIndex = order.indexOf(targetKey);
+      if (sourceIndex < 0 || targetIndex < 0) return;
+      order.splice(sourceIndex, 1);
+      order.splice(targetIndex, 0, draggedKey);
+      await saveRosterLayout({
+        columnOrder: order,
+        hiddenColumns: state.hiddenColumns,
+      });
+      showToast("Roster column moved.");
+    });
+  });
+}
+
 function renderRosterHeader() {
   const columns = visibleRosterColumns();
   const header = document.querySelector(".roster-table thead tr");
+  if (!header) return;
   header.innerHTML = columns.map((key) => {
     const column = rosterColumns[key];
-    return `<th scope="col" class="${column.className || ""}">${escapeHtml(column.label)}</th>`;
+    const movable = state.isSuperAdmin || state.permissions.includes("manage_roster_layout");
+    return `<th scope="col" class="${column.className || ""}"${movable ? ` draggable="true" data-column="${key}" title="Drag ${escapeHtml(column.label)} to move it"` : ""}>${escapeHtml(column.label)}</th>`;
   }).join("") + (state.isAdmin ? '<th scope="col" class="manage-heading">Manage</th>' : "");
+  if (state.isSuperAdmin || state.permissions.includes("manage_roster_layout")) bindDirectColumnDrag(header);
 }
 
 function renderMemberRow(member, index) {
@@ -387,6 +432,7 @@ function showProfile(member) {
 
 function openColumnEditor() {
   const list = document.querySelector("#column-list");
+  if (!list) return;
   const order = [...state.columnOrder];
   for (const key of Object.keys(rosterColumns)) {
     if (!order.includes(key)) order.push(key);
@@ -396,11 +442,27 @@ function openColumnEditor() {
       <span class="column-drag" aria-hidden="true">⋮⋮</span>
       <input type="checkbox" ${state.hiddenColumns.includes(key) ? "" : "checked"} aria-label="Show ${escapeHtml(rosterColumns[key].label)}">
       <span>${escapeHtml(rosterColumns[key].label)}</span>
+      <span class="column-controls">
+        <button type="button" class="column-arrow" data-move-column="-1" aria-label="Move ${escapeHtml(rosterColumns[key].label)} left">←</button>
+        <button type="button" class="column-arrow" data-move-column="1" aria-label="Move ${escapeHtml(rosterColumns[key].label)} right">→</button>
+      </span>
     </div>
   `).join("");
 
   let dragged = null;
   list.querySelectorAll(".column-item").forEach((item) => {
+    item.querySelectorAll("[data-move-column]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const key = item.dataset.column;
+        const direction = Number(button.dataset.moveColumn);
+        const items = [...list.querySelectorAll(".column-item")];
+        const index = items.indexOf(item);
+        const targetIndex = index + direction;
+        if (targetIndex < 0 || targetIndex >= items.length) return;
+        if (direction < 0) list.insertBefore(item, items[targetIndex]);
+        else list.insertBefore(items[targetIndex], item);
+      });
+    });
     item.addEventListener("dragstart", () => {
       dragged = item;
       item.classList.add("dragging");

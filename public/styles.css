@@ -56,10 +56,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .column-button { white-space: nowrap; }
 .column-help { color: var(--muted); font-size: 11px; }
 .column-list { display: grid; gap: 7px; margin: 14px 0; }
-.column-item { display: grid; grid-template-columns: 24px 22px 1fr; align-items: center; min-height: 42px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: #0b1120; cursor: grab; }
+.column-item { display: grid; grid-template-columns: 24px 22px 1fr auto; align-items: center; min-height: 42px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: #0b1120; cursor: grab; }
 .column-item.dragging { opacity: .45; }
 .column-drag { color: var(--muted); font: 14px var(--mono); }
 .column-item input { width: 16px; height: 16px; accent-color: #962318; }
+.column-controls { display: flex; gap: 4px; }
+.column-arrow { width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel-soft); color: var(--ink); cursor: pointer; }
+.column-arrow:hover { border-color: var(--brand-blue); }
+.roster-table th[data-column] { cursor: grab; }
+.roster-table th.column-dragging { opacity: .45; }
 .access-card { margin-top: 18px; border: 1px solid var(--line); border-radius: 14px; background: rgba(16,24,45,.88); overflow: hidden; }
 .access-form { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto; gap: 12px; align-items: end; padding: 18px; border-bottom: 1px solid var(--line); }
 .access-form label { display: grid; gap: 7px; color: var(--muted); font-size: 11px; }
