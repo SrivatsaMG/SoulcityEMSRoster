@@ -13,10 +13,10 @@
     <link rel="icon" type="image/png" href="/assets/saems-seal.png">
     <link rel="apple-touch-icon" href="/assets/saems-seal.png">
     <title>Soulcity EMS RP — Responder Roster</title>
-    <link rel="stylesheet" href="/styles.css?v=9">
+    <link rel="stylesheet" href="/styles.css?v=10">
     <script src="/supabase.js" defer></script>
     <script src="/config.js" defer></script>
-    <script src="/app.js?v=11" defer></script>
+    <script src="/app.js?v=12" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -223,6 +223,7 @@
           </section>
           <section>
             <h3>Departments</h3>
+            <p class="column-help">Enter each department’s ranks in promotion order, separated by commas.</p>
             <div id="department-preference-list" class="preference-list"></div>
             <button class="button button-outline" id="add-department-preference" type="button">+ Add department</button>
           </section>
@@ -294,7 +295,7 @@
           <label class="form-field">Rank
             <select name="rank" required></select>
           </label>
-          <label class="form-field">Rank order<input name="rankOrder" type="number" min="1" max="12" required value="10" readonly></label>
+          <label class="form-field">Rank order<input name="rankOrder" type="number" min="1" max="99" required value="10" readonly></label>
           <label class="form-field">Assignment<input name="assignment" maxlength="100" required placeholder="Field Operations"></label>
           <label class="form-field">Unit ID<input name="unitId" maxlength="100" required placeholder="MED-31"></label>
           <label class="form-field">Status<select name="status" required></select></label>

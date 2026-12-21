@@ -99,9 +99,9 @@ export function validateMember(input, { partial = false } = {}) {
 
   if (result.rank && result.rank.length > 100) throw new Error("rank must be at most 100 characters.");
   if (result.rank) {
-    result.rankOrder = Object.hasOwn(RANK_HIERARCHY, result.rank)
-      ? RANK_HIERARCHY[result.rank]
-      : (Number.isInteger(result.rankOrder) ? result.rankOrder : 20);
+    result.rankOrder = Number.isInteger(result.rankOrder) && result.rankOrder > 0 && result.rankOrder <= 99
+      ? result.rankOrder
+      : (RANK_HIERARCHY[result.rank] || 20);
   }
 
   if (input.discordId !== undefined || !partial) {
@@ -1466,22 +1466,35 @@ async function handleApi(request, response, url) {
         { name: "Spc. Course", color: "#d8f4e4", textColor: "#111111" },
       ]);
       const departments = await loadSitePreference("roster_departments", ["EMS", "Medical Command"]);
-      sendJson(response, 200, { ranks, statuses, departments });
+      const departmentRanks = await loadSitePreference("roster_department_ranks", {});
+      sendJson(response, 200, { ranks, statuses, departments, departmentRanks });
       return true;
     }
     requireSameOrigin(request);
     await requirePermission(request, "manage_roster_layout");
     const payload = await readJson(request);
-    if (!Array.isArray(payload.ranks) || !Array.isArray(payload.statuses) || !Array.isArray(payload.departments)) {
-      throw Object.assign(new Error("Ranks, statuses, and departments must be arrays."), { status: 400 });
+    if (!Array.isArray(payload.ranks) || !Array.isArray(payload.statuses) || !Array.isArray(payload.departments)
+      || !payload.departmentRanks || typeof payload.departmentRanks !== "object" || Array.isArray(payload.departmentRanks)) {
+      throw Object.assign(new Error("Ranks, statuses, departments, and department rank structures are required."), { status: 400 });
     }
     const departments = [...new Set(payload.departments.map((item) => String(item).trim()).filter(Boolean))];
     if (!departments.length || departments.some((name) => name.length > 100)) {
       throw Object.assign(new Error("Add at least one department name (up to 100 characters each)."), { status: 400 });
     }
+    const departmentRanks = Object.fromEntries(departments.map((department) => {
+      const configuredRanks = payload.departmentRanks[department];
+      const ranksForDepartment = Array.isArray(configuredRanks)
+        ? [...new Set(configuredRanks.map((rank) => String(rank).trim()).filter(Boolean))].slice(0, 99)
+        : [];
+      return [department, ranksForDepartment];
+    }));
+    if (Object.values(departmentRanks).some((ranksForDepartment) => !ranksForDepartment.length)) {
+      throw Object.assign(new Error("Add a rank structure for every department before saving."), { status: 400 });
+    }
     await saveSitePreference("roster_ranks", payload.ranks);
     await saveSitePreference("roster_statuses", payload.statuses);
     await saveSitePreference("roster_departments", departments);
+    await saveSitePreference("roster_department_ranks", departmentRanks);
     sendJson(response, 200, { ok: true });
     return true;
   }

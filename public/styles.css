@@ -135,7 +135,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .preference-list { display: grid; gap: 7px; margin-bottom: 9px; }
 .preference-item { display: grid; grid-template-columns: 28px 1fr 34px 34px; gap: 7px; align-items: center; padding: 7px; border: 1px solid var(--line); border-radius: 6px; }
 .preference-item.status-item { grid-template-columns: 28px 1fr 34px 34px; }
-.preference-item.department-item { grid-template-columns: 28px 1fr 34px; }
+.preference-item.department-item { grid-template-columns: 28px minmax(100px, 1fr) minmax(150px, 2fr) 34px; }
 .preference-item input { width: 100%; min-width: 0; height: 34px; border: 1px solid var(--line); border-radius: 5px; background: #0b1120; color: var(--ink); padding: 0 8px; }
 .preference-item input[type="color"] { padding: 3px; }
 .access-card { margin-top: 18px; border: 1px solid var(--line); border-radius: 14px; background: rgba(16,24,45,.88); overflow: hidden; }
