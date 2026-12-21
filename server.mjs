@@ -1377,6 +1377,12 @@ async function handleApi(request, response, url) {
   const roleMatch = url.pathname.match(/^\/api\/access-roles\/([a-zA-Z0-9_-]+)$/);
   if (roleMatch && request.method === "DELETE") {
     await requireSuperAdmin(request);
+    const entries = await loadAccessEntries();
+    for (const entry of entries) {
+      if (!entry.roleIds.includes(roleMatch[1])) continue;
+      const updatedEntry = { ...entry, roleIds: entry.roleIds.filter((id) => id !== roleMatch[1]) };
+      await supabaseAccessRequest("POST", { on_conflict: "discord_id" }, accessEntryToRow(updatedEntry));
+    }
     await supabaseRoleRequest("DELETE", { id: `eq.${roleMatch[1]}` });
     sendJson(response, 200, { ok: true });
     return true;
@@ -1506,8 +1512,7 @@ async function handleApi(request, response, url) {
     const isAdmin = superAdmin
       || roleAdmin
       || permissions.includes("edit_roster")
-      || permissions.includes("delete_roster")
-      || permissions.includes("manage_staff_roles");
+      || permissions.includes("delete_roster");
     sendJson(response, 200, {
       authenticated: Boolean(user),
       isAdmin,
@@ -1542,12 +1547,17 @@ async function handleApi(request, response, url) {
     if (!payload.permissions || typeof payload.permissions !== "object" || Array.isArray(payload.permissions)) {
       throw Object.assign(new Error("permissions must be an object."), { status: 400 });
     }
+    const roleIds = Array.isArray(payload.roleIds)
+      ? [...new Set(payload.roleIds.filter((roleId) => typeof roleId === "string"))]
+      : [];
+    const knownRoleIds = new Set((await loadRoles()).map((role) => role.id));
+    if (roleIds.some((roleId) => !knownRoleIds.has(roleId))) {
+      throw Object.assign(new Error("One or more selected access roles no longer exist. Refresh the page and try again."), { status: 400 });
+    }
     const entry = {
       discordId,
       displayName: payload.displayName.trim(),
-      roleIds: Array.isArray(payload.roleIds)
-        ? [...new Set(payload.roleIds.filter((roleId) => typeof roleId === "string"))]
-        : [],
+      roleIds,
       permissions: Object.fromEntries(
         ACCESS_PERMISSION_KEYS.map((key) => [key, Boolean(payload.permissions[key])]),
       ),
@@ -1767,7 +1777,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   server.listen(PORT, () => {
     console.log(`Soulcity EMS RP roster listening on http://localhost:${PORT}`);
     if (!supabaseAuthEnabled) console.warn("Supabase Auth is not configured; Discord sign-in is disabled.");
-    if (!supabaseDatabaseEnabled) console.warn("Supabase database is not configured; roster data uses local JSON.");
+    if (!supabaseDatabaseEnabled) console.warn("Supabase database is not configured; roster and access data requests will be unavailable.");
     if (
       Boolean(SUPABASE_URL || SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY)
       && (!supabaseAuthEnabled || !supabaseDatabaseEnabled)

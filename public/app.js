@@ -33,7 +33,8 @@ if (supabaseClient) {
 
 const state = {
   members: [],
-  isAdmin: false,
+  canEditRoster: false,
+  canDeleteRoster: false,
   isSuperAdmin: false,
   permissions: [],
   columnOrder: ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"],
@@ -168,9 +169,10 @@ async function loadRoster() {
   document.querySelector("#system-status span").textContent = "Roster online";
   try {
     const user = await api("/api/me");
-    state.isAdmin = user.isAdmin;
     state.isSuperAdmin = user.isSuperAdmin;
     state.permissions = user.permissions || [];
+    state.canEditRoster = state.isSuperAdmin || state.permissions.includes("edit_roster");
+    state.canDeleteRoster = state.isSuperAdmin || state.permissions.includes("delete_roster");
     const accessPageButton = document.querySelector("#access-page-button");
     if (accessPageButton) accessPageButton.hidden = !user.isSuperAdmin;
     state.username = user.username;
@@ -250,13 +252,13 @@ function renderAuth(user) {
       ? `${state.isSuperAdmin ? "Super admin · " : ""}${user.username}`
       : "";
   }
-  if (add) add.hidden = !state.isAdmin;
-  if (importButton) importButton.hidden = !state.permissions.includes("edit_roster") && !state.isSuperAdmin;
+  if (add) add.hidden = !state.canEditRoster;
+  if (importButton) importButton.hidden = !state.canEditRoster;
   if (columnButton) columnButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");
   if (repairButton) repairButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");
   if (preferenceButton) preferenceButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");
   const manageHeading = document.querySelector(".manage-heading");
-  if (manageHeading) manageHeading.hidden = !state.isAdmin;
+  if (manageHeading) manageHeading.hidden = !state.canEditRoster && !state.canDeleteRoster;
 }
 
 function populateFilters() {
@@ -380,7 +382,7 @@ function renderRosterHeader() {
     const column = rosterColumns[key];
     const movable = state.isSuperAdmin || state.permissions.includes("manage_roster_layout");
     return `<th scope="col" class="${column.className || ""}"${movable ? ` draggable="true" data-column="${key}" title="Drag ${escapeHtml(column.label)} to move it"` : ""}>${escapeHtml(column.label)}</th>`;
-  }).join("") + (state.isAdmin ? '<th scope="col" class="manage-heading">Manage</th>' : "");
+  }).join("") + (state.canEditRoster || state.canDeleteRoster ? '<th scope="col" class="manage-heading">Manage</th>' : "");
   if (state.isSuperAdmin || state.permissions.includes("manage_roster_layout")) bindDirectColumnDrag(header);
 }
 
@@ -391,7 +393,7 @@ function renderMemberRow(member, index) {
   }).join("");
   return `<tr class="member-row" data-id="${escapeHtml(member.id)}" tabindex="0" aria-label="View ${escapeHtml(member.name)} profile">
     ${cells}
-    ${state.isAdmin ? `<td><button class="button button-outline manage-button" type="button" data-action="edit" data-id="${escapeHtml(member.id)}">Edit</button></td>` : ""}
+    ${state.canEditRoster || state.canDeleteRoster ? `<td>${state.canEditRoster ? `<button class="button button-outline manage-button" type="button" data-action="edit" data-id="${escapeHtml(member.id)}">Edit</button>` : ""} ${state.canDeleteRoster ? `<button class="button button-danger manage-button" type="button" data-action="delete" data-id="${escapeHtml(member.id)}">Remove</button>` : ""}</td>` : ""}
   </tr>`;
 }
 
@@ -421,7 +423,7 @@ function renderRoster() {
   let index = 0;
   elements.rosterBody.innerHTML = orderedRanks.map((rank) => {
     const rankMembers = members.filter((member) => member.rank === rank);
-    const columnCount = visibleRosterColumns().length + (state.isAdmin ? 1 : 0);
+    const columnCount = visibleRosterColumns().length + (state.canEditRoster || state.canDeleteRoster ? 1 : 0);
     const canMove = state.isSuperAdmin || state.permissions.includes("manage_roster_layout");
     const heading = `<tr class="rank-group-row" draggable="${canMove}" data-rank="${escapeHtml(rank)}"><td colspan="${columnCount}"><span class="rank-group-drag" aria-hidden="true">⋮⋮</span><strong>${escapeHtml(rank)}</strong>${canMove ? '<span class="rank-group-controls"><button type="button" class="rank-arrow" data-move-rank="-1" aria-label="Move rank group up">▲</button><button type="button" class="rank-arrow" data-move-rank="1" aria-label="Move rank group down">▼</button></span>' : ""}<span class="rank-group-count">${rankMembers.length} ${rankMembers.length === 1 ? "member" : "members"}</span></td></tr>`;
     const rows = rankMembers.map((member) => renderMemberRow(member, index++)).join("");
@@ -633,7 +635,7 @@ function populateMemberPreferences() {
 }
 
 function openEditor(member) {
-  if (!state.isAdmin) return;
+  if (!state.canEditRoster) return;
   const form = elements.memberForm;
   if (!form) return;
   form.reset();
@@ -641,7 +643,8 @@ function openEditor(member) {
   document.querySelector("#member-id").value = member?.id || "";
   document.querySelector("#editor-title").textContent = member ? "Edit responder" : "Add responder";
   document.querySelector("#save-button").textContent = member ? "Save changes" : "Save responder";
-  document.querySelector("#delete-button").hidden = !member;
+  document.querySelector("#delete-button").hidden = !member || !state.canDeleteRoster;
+  document.querySelector("#save-button").hidden = !state.canEditRoster;
   document.querySelector("#form-error").hidden = true;
   form.elements.name.value = member?.name || "";
   form.elements.department.value = member?.department || "EMS";
@@ -693,19 +696,23 @@ async function saveMember(event) {
   }
 }
 
-async function deleteMember() {
-  const id = document.querySelector("#member-id").value;
+async function deleteMember(memberId) {
+  const id = memberId || document.querySelector("#member-id").value;
   const member = state.members.find((entry) => entry.id === id);
   if (!member || !window.confirm(`Remove ${member.name} from the roster? This cannot be undone.`)) return;
   try {
     await api(`/api/roster/${encodeURIComponent(id)}`, { method: "DELETE" });
-    elements.memberDialog.close();
+    if (elements.memberDialog.open) elements.memberDialog.close();
     showToast("Responder removed from the roster.");
     await loadRoster();
   } catch (error) {
-    const errorBox = document.querySelector("#form-error");
-    errorBox.textContent = error.message;
-    errorBox.hidden = false;
+    if (elements.memberDialog.open) {
+      const errorBox = document.querySelector("#form-error");
+      errorBox.textContent = error.message;
+      errorBox.hidden = false;
+    } else {
+      showToast(error.message, true);
+    }
   }
 }
 
@@ -930,6 +937,12 @@ if (rosterBody) rosterBody.addEventListener("click", (event) => {
   if (editButton) {
     event.stopPropagation();
     openEditor(state.members.find((member) => member.id === editButton.dataset.id));
+    return;
+  }
+  const removeButton = event.target.closest("[data-action='delete']");
+  if (removeButton) {
+    event.stopPropagation();
+    deleteMember(removeButton.dataset.id);
     return;
   }
   const row = event.target.closest(".member-row");

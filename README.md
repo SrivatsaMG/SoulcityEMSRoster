@@ -2,7 +2,7 @@
 
 A self-hosted Soulcity EMS roster with search, filters, responder profiles, Discord sign-in through Supabase Auth, and a role-restricted admin editor.
 
-The Supabase database stores roster records when configured. Without Supabase database credentials, the app uses the local JSON file at `data/roster.json` for development.
+Roster records, access roles, and permissions are stored in Supabase. The app does not currently provide local JSON fallback storage; configure Supabase credentials for roster and access data.
 
 ## Run locally
 
@@ -96,7 +96,9 @@ Discord user ID `1102116373703954513` is the super administrator. After signing 
 - Sync Google Sheet
 - View internal notes
 
-The permissions are stored in the Supabase `access_permissions` table. Without Supabase database credentials, local deployments store them in `data/access.json`.
+Each user's direct permissions and assigned role IDs are stored in `access_permissions`; role names and their permission sets are stored in `access_roles`. The access page shows each user's effective permissions (the union of direct grants and permissions inherited from assigned roles), and lists assigned users under each role. A role must include **Edit roster** to allow editing responder records. Remove a user's access row or unassign/delete a role to revoke that access. These features require Supabase; `data/access.json` is not used by the current server.
+
+If upgrading an existing Supabase project, rerun `supabase/schema.sql` so the `role_ids` column and access-role table are present, then redeploy the app.
 
 ## Tests
 
