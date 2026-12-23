@@ -44,9 +44,17 @@ async function loadHistory() {
     <article class="loa-request-card">
       <strong>${escapeHtml((request.request_type === "resignation" ? "RESIGNATION · " : "LOA · ") + request.status.toUpperCase())}</strong>
       <span>${escapeHtml(request.applicant_name)} · ${escapeHtml(request.applicant_rank || "Role unavailable")}</span>
-      <span>${escapeHtml(request.start_date)} to ${escapeHtml(request.end_date)}</span>
+      <span>${escapeHtml(request.request_type === "resignation"
+        ? `From: ${request.start_date}`
+        : `${request.start_date} to ${request.end_date}`)}</span>
       <p>${escapeHtml(request.reason)}</p>
+      ${request.request_type === "resignation" && request.status === "approved"
+        ? `<small>Approved By: ${escapeHtml(request.reviewer_name || "Administrator")}</small>`
+        : ""}
       ${request.decision_note ? `<small>${escapeHtml(request.decision_note)}</small>` : ""}
+      ${request.request_type === "loa" && request.status === "approved" && request.discord_id === profile.discordId
+        ? `<button class="button button-outline" type="button" data-end-loa="${escapeHtml(request.id)}">End my LOA</button>`
+        : ""}
     </article>
   `).join("") || "<p>No LOA requests submitted.</p>";
 }
@@ -67,6 +75,23 @@ function selectRequest(type) {
 
 document.querySelector("#loa-tab").addEventListener("click", () => selectRequest("loa"));
 document.querySelector("#resignation-tab").addEventListener("click", () => selectRequest("resignation"));
+
+document.querySelector("#loa-history").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-end-loa]");
+  if (!button || !window.confirm("End this LOA and restore your previous roster status?")) return;
+  button.disabled = true;
+  try {
+    await api(`/api/loa/${encodeURIComponent(button.dataset.endLoa)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action: "end" }),
+    });
+    toast("Your LOA has ended.");
+    await loadHistory();
+  } catch (error) {
+    button.disabled = false;
+    toast(error.message, true);
+  }
+});
 
 document.querySelector("#loa-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -101,7 +126,7 @@ document.querySelector("#resignation-form").addEventListener("submit", async (ev
       method: "POST",
       body: JSON.stringify({
         requestType: "resignation",
-        resignationDate: document.querySelector("#resignation-date").value,
+        startDate: document.querySelector("#resignation-date").value,
         reason: document.querySelector("#resignation-reason").value,
       }),
     });

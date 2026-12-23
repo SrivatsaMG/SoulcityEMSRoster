@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildLoaWebhookPayload,
   createAppServer,
   discordUserId,
   isBrowserSupabaseKey,
@@ -32,25 +33,24 @@ test("validates and trims a complete roster record", () => {
   assert.deepEqual(member.certifications, ["ALS", "BLS"]);
 });
 
-test("rejects unknown status values", () => {
-  assert.throws(() => validateMember({ ...validMember, status: "On Duty" }), /status must be/);
+test("accepts custom status values configured in roster preferences", () => {
+  const member = validateMember({ ...validMember, status: "On Duty" });
+  assert.equal(member.status, "On Duty");
 });
 
-test("forces approved ranks to their hierarchy order and allows custom ranks", () => {
+test("preserves department-specific ordering for standard and custom ranks", () => {
   const director = validateMember({ ...validMember, rank: "Director" });
-  assert.equal(director.rankOrder, 1);
+  assert.equal(director.rankOrder, validMember.rankOrder);
   const emt = validateMember({ ...validMember, rank: "EMT", rankOrder: 99 });
-  assert.equal(emt.rankOrder, 12);
+  assert.equal(emt.rankOrder, 99);
   const custom = validateMember({ ...validMember, rank: "Captain", rankOrder: 99 });
   assert.equal(custom.rank, "Captain");
   assert.equal(custom.rankOrder, 99);
 });
 
-test("rejects removed Fire & Rescue department", () => {
-  assert.throws(
-    () => validateMember({ ...validMember, department: "Fire & Rescue" }),
-    /department must be EMS or Medical Command/,
-  );
+test("accepts departments configured outside the default list", () => {
+  const member = validateMember({ ...validMember, department: "Fire & Rescue" });
+  assert.equal(member.department, "Fire & Rescue");
 });
 
 test("maps SAMS Roster 3.0 rows to the roster model", () => {
@@ -122,6 +122,36 @@ test("requires the exact Google Sheet sync secret", () => {
   assert.equal(isSheetSyncAuthorized({ headers: { "x-sheet-sync-secret": "sheet-secret" } }, "sheet-secret"), true);
   assert.equal(isSheetSyncAuthorized({ headers: { "x-sheet-sync-secret": "wrong" } }, "sheet-secret"), false);
   assert.equal(isSheetSyncAuthorized({ headers: {} }, "sheet-secret"), false);
+});
+
+test("resignation webhooks contain one date and tag the authenticated approver", () => {
+  const payload = buildLoaWebhookPayload({
+    id: "request-1",
+    request_type: "resignation",
+    start_date: "2026-12-30",
+    end_date: null,
+    reviewer_name: "Roster Manager",
+    reviewer_discord_id: "123456789",
+  }, "approved", "https://roster.example");
+  const fields = payload.embeds[0].fields;
+  assert.ok(fields.some((field) => field.name === "From" && field.value === "2026-12-30"));
+  assert.equal(fields.some((field) => field.name === "To"), false);
+  assert.ok(fields.some((field) => field.name === "Approved By" && field.value.includes("<@123456789>")));
+  assert.equal(payload.content, "<@123456789> approved this resignation request.");
+  assert.deepEqual(payload.allowed_mentions, { parse: ["users"] });
+});
+
+test("LOA extension webhook reports the new and previous end dates", () => {
+  const payload = buildLoaWebhookPayload({
+    id: "request-2",
+    request_type: "loa",
+    start_date: "2026-12-01",
+    end_date: "2027-01-15",
+    previous_end_date: "2027-01-01",
+  }, "extended", "https://roster.example");
+  const fields = payload.embeds[0].fields;
+  assert.ok(fields.some((field) => field.name === "To" && field.value === "2027-01-15"));
+  assert.ok(fields.some((field) => field.name === "Previous end date" && field.value === "2027-01-01"));
 });
 
 test("binds Discord role checks to the Supabase user's Discord identity", () => {

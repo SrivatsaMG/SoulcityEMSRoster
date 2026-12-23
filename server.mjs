@@ -758,37 +758,73 @@ async function supabaseLoaRequest(method, filters = {}, body) {
   return text ? JSON.parse(text) : [];
 }
 
-async function sendLoaWebhook(request, decision = "") {
-  if (!DISCORD_LOA_WEBHOOK_URL) return;
+export function buildLoaWebhookPayload(request, event = "", baseUrl = getPublicBaseUrl()) {
   const typeName = request.request_type === "resignation" ? "RESIGNATION" : "LOA";
-  const title = decision ? `${typeName} ${decision.toUpperCase()}` : `NEW ${typeName} REQUEST`;
-  const color = decision === "approved" ? 3066993 : decision === "rejected" ? 15158332 : 16705372;
-  const requestUrl = decision
-    ? `${getPublicBaseUrl()}/loa.html`
-    : `${getPublicBaseUrl()}/requests.html?request=${encodeURIComponent(request.id || "")}`;
+  const eventTitles = {
+    approved: `${typeName} APPROVED`,
+    rejected: `${typeName} REJECTED`,
+    ended: "LOA ENDED",
+    extended: "LOA EXTENDED",
+  };
+  const title = eventTitles[event] || `NEW ${typeName} REQUEST`;
+  const color = event === "approved" ? 3066993
+    : event === "rejected" ? 15158332
+      : event === "ended" ? 9807270
+        : event === "extended" ? 3447003 : 16705372;
+  const requestUrl = event === "approved" || event === "rejected" || event === "ended"
+    ? `${baseUrl}/loa.html`
+    : `${baseUrl}/requests.html?request=${encodeURIComponent(request.id || "")}`;
+  const isResignation = request.request_type === "resignation";
+  const approvedBy = request.reviewer_discord_id
+    ? `${request.reviewer_name || "Administrator"} (<@${request.reviewer_discord_id}>)`
+    : request.reviewer_name || "Unknown";
+  const fields = [
+    { name: "Applicant", value: request.applicant_name || "Unknown", inline: true },
+    { name: "Roster role", value: request.applicant_rank || "Not found on roster", inline: true },
+    { name: "Discord ID", value: request.discord_id || "Unknown", inline: true },
+    { name: "From", value: request.start_date || "Unknown", inline: true },
+    ...(!isResignation ? [{ name: event === "ended" ? "Scheduled to" : "To", value: request.end_date || "Unknown", inline: true }] : []),
+    ...(event === "extended" && request.previous_end_date
+      ? [{ name: "Previous end date", value: request.previous_end_date, inline: true }]
+      : []),
+    ...(event === "ended" && request.ended_at
+      ? [{ name: "Ended on", value: request.ended_at.slice(0, 10), inline: true }]
+      : []),
+    { name: "Reason", value: request.reason || "Not provided", inline: false },
+    ...(event === "approved" && isResignation
+      ? [{ name: "Approved By", value: approvedBy, inline: true }]
+      : []),
+    ...((event === "approved" || event === "rejected")
+      ? [{ name: "Decision note", value: request.decision_note || "No note", inline: false }]
+      : []),
+  ];
+  return {
+    ...(event === "approved" && isResignation && request.reviewer_discord_id
+      ? {
+        content: `<@${request.reviewer_discord_id}> approved this resignation request.`,
+        allowed_mentions: { parse: ["users"] },
+      }
+      : {}),
+    embeds: [{
+      title,
+      url: requestUrl,
+      color,
+      fields,
+      timestamp: new Date().toISOString(),
+    }],
+  };
+}
+
+async function sendLoaWebhook(request, event = "") {
+  if (!DISCORD_LOA_WEBHOOK_URL) return;
   try {
-    await fetch(DISCORD_LOA_WEBHOOK_URL, {
+    const response = await fetch(DISCORD_LOA_WEBHOOK_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        embeds: [{
-          title,
-          url: requestUrl,
-          color,
-          fields: [
-            { name: "Applicant", value: request.applicant_name || "Unknown", inline: true },
-            { name: "Roster role", value: request.applicant_rank || "Not found on roster", inline: true },
-            { name: "Discord ID", value: request.discord_id || "Unknown", inline: true },
-            { name: "From", value: request.start_date || "Unknown", inline: true },
-            { name: "To", value: request.end_date || "Unknown", inline: true },
-            { name: "Reason", value: request.reason || "Not provided", inline: false },
-            ...(decision ? [{ name: "Decision note", value: request.decision_note || "No note", inline: false }] : []),
-          ],
-          timestamp: new Date().toISOString(),
-        }],
-      }),
+      body: JSON.stringify(buildLoaWebhookPayload(request, event)),
       signal: AbortSignal.timeout(10_000),
     });
+    if (!response.ok) console.warn(`Discord LOA webhook delivery failed (HTTP ${response.status}).`);
   } catch (error) {
     console.warn("Discord LOA webhook delivery failed.", error);
   }
@@ -798,7 +834,7 @@ async function sendLoaDecisionDm(request) {
   if (!DISCORD_BOT_TOKEN || !request.discord_id) return;
   const typeName = request.request_type === "resignation" ? "resignation" : "LOA";
   const status = request.status === "approved" ? "approved" : "rejected";
-  const content = `Your ${typeName} request has been ${status}.\nRequested dates: ${request.start_date}${request.request_type === "resignation" ? "" : ` to ${request.end_date}`}\n${request.decision_note ? `Note: ${request.decision_note}\n` : ""}View your requests: ${getPublicBaseUrl()}/loa.html`;
+  const content = `Your ${typeName} request has been ${status}.\nFrom: ${request.start_date}${request.request_type === "resignation" ? "" : ` to ${request.end_date}`}\n${request.decision_note ? `Note: ${request.decision_note}\n` : ""}View your requests: ${getPublicBaseUrl()}/loa.html`;
   try {
     const channelResponse = await fetch("https://discord.com/api/v10/users/@me/channels", {
       method: "POST",
@@ -1320,6 +1356,7 @@ async function requireAdmin(request) {
 }
 
 function isValidDate(value) {
+  if (typeof value !== "string") return false;
   const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return false;
   const [, year, month, day] = match.map(Number);
@@ -1352,14 +1389,19 @@ async function handleApi(request, response, url) {
       let startDate = payload.startDate;
       let endDate = payload.endDate;
       if (requestType === "resignation") {
-        startDate = payload.resignationDate;
-        endDate = payload.resignationDate;
+        startDate = payload.startDate || payload.resignationDate;
+        endDate = null;
       }
-      if (!isValidDate(startDate) || !isValidDate(endDate)) {
-        throw Object.assign(new Error("Start and end dates must use YYYY-MM-DD format."), { status: 400 });
+      if (!isValidDate(startDate)) {
+        throw Object.assign(new Error("From date must use YYYY-MM-DD format."), { status: 400 });
       }
-      if (endDate < startDate) {
-        throw Object.assign(new Error("End date cannot be before start date."), { status: 400 });
+      if (requestType !== "resignation") {
+        if (!isValidDate(endDate)) {
+          throw Object.assign(new Error("End date must use YYYY-MM-DD format."), { status: 400 });
+        }
+        if (endDate < startDate) {
+          throw Object.assign(new Error("End date cannot be before start date."), { status: 400 });
+        }
       }
       if (typeof payload.reason !== "string" || payload.reason.trim().length < 5) {
         throw Object.assign(new Error("A reason of at least 5 characters is required."), { status: 400 });
@@ -1384,7 +1426,7 @@ async function handleApi(request, response, url) {
         applicant_rank: loa.applicant_rank,
         discord_id: loa.discord_id,
         start_date: loa.start_date,
-        end_date: loa.end_date,
+        ...(loa.end_date ? { end_date: loa.end_date } : {}),
         reason: loa.reason,
       });
       sendJson(response, 201, loa);
@@ -1418,24 +1460,107 @@ async function handleApi(request, response, url) {
   const loaMatch = url.pathname.match(/^\/api\/loa\/([0-9a-f-]+)$/);
   if (loaMatch && request.method === "PATCH") {
     const user = await authenticateUser(request);
-    if (!user) throw Object.assign(new Error("Sign in with Discord to process LOA requests."), { status: 401 });
+    if (!user) throw Object.assign(new Error("Sign in with Discord to update LOA requests."), { status: 401 });
+    const actorDiscordId = discordUserId(user);
+    if (!actorDiscordId) throw Object.assign(new Error("Your Discord identity could not be verified."), { status: 401 });
+    const payload = await readJson(request);
+
+    if (payload.action === "end") {
+      const currentRows = await supabaseLoaRequest("GET", { id: `eq.${loaMatch[1]}` });
+      const current = currentRows[0];
+      if (!current) throw Object.assign(new Error("LOA request not found."), { status: 404 });
+      if (current.discord_id !== actorDiscordId) {
+        throw Object.assign(new Error("Only the person who submitted this LOA can end it."), { status: 403 });
+      }
+      if (current.request_type !== "loa" || current.status !== "approved") {
+        throw Object.assign(new Error("Only an approved, active LOA can be ended."), { status: 409 });
+      }
+      const endedAt = new Date().toISOString();
+      const rows = await supabaseLoaRequest("PATCH", {
+        id: `eq.${loaMatch[1]}`,
+        status: "eq.approved",
+        request_type: "eq.loa",
+      }, {
+        status: "ended",
+        ended_at: endedAt,
+      });
+      if (!rows[0]) throw Object.assign(new Error("This LOA has already been updated. Refresh and try again."), { status: 409 });
+      if (rows[0].roster_member_id) {
+        await updateRosterMember(rows[0].roster_member_id, {
+          status: rows[0].roster_status_before_loa || "Active",
+        });
+      }
+      await sendLoaWebhook(rows[0], "ended");
+      sendJson(response, 200, rows[0]);
+      return true;
+    }
+
     const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request))
       || await hasPermission(user, "manage_requests", getDiscordProviderToken(request));
     if (!isAdmin && !isSuperAdmin(user)) {
       throw Object.assign(new Error("Only roster administrators can approve or reject LOA requests."), { status: 403 });
     }
-    const payload = await readJson(request);
+    if (payload.action === "extend") {
+      if (!isValidDate(payload.endDate)) {
+        throw Object.assign(new Error("New end date must use YYYY-MM-DD format."), { status: 400 });
+      }
+      const currentRows = await supabaseLoaRequest("GET", {
+        id: `eq.${loaMatch[1]}`,
+        request_type: "eq.loa",
+        status: "eq.approved",
+      });
+      const current = currentRows[0];
+      if (!current) {
+        throw Object.assign(new Error("Only an approved, active LOA can be extended."), { status: 409 });
+      }
+      if (payload.endDate <= current.end_date) {
+        throw Object.assign(new Error("The new end date must be later than the current end date."), { status: 400 });
+      }
+      if (payload.endDate < current.start_date) {
+        throw Object.assign(new Error("End date cannot be before the LOA start date."), { status: 400 });
+      }
+      const rows = await supabaseLoaRequest("PATCH", {
+        id: `eq.${loaMatch[1]}`,
+        request_type: "eq.loa",
+        status: "eq.approved",
+        end_date: `eq.${current.end_date}`,
+      }, { end_date: payload.endDate });
+      if (!rows[0]) throw Object.assign(new Error("This LOA has already been updated. Refresh and try again."), { status: 409 });
+      await sendLoaWebhook({ ...rows[0], previous_end_date: current.end_date }, "extended");
+      sendJson(response, 200, rows[0]);
+      return true;
+    }
+
     if (!["approved", "rejected"].includes(payload.status)) {
       throw Object.assign(new Error("status must be approved or rejected."), { status: 400 });
     }
-    const rows = await supabaseLoaRequest("PATCH", { id: `eq.${loaMatch[1]}` }, {
+    const reviewerName = user.user_metadata?.global_name
+      || user.user_metadata?.name
+      || user.user_metadata?.full_name
+      || "Administrator";
+    let previousRosterStatus = null;
+    const currentRows = await supabaseLoaRequest("GET", { id: `eq.${loaMatch[1]}` });
+    const current = currentRows[0];
+    if (!current) throw Object.assign(new Error("LOA request not found."), { status: 404 });
+    if (current.status !== "pending") {
+      throw Object.assign(new Error("This request has already been reviewed."), { status: 409 });
+    }
+    if (payload.status === "approved" && current.request_type === "loa" && current.roster_member_id) {
+      const member = (await loadRoster()).find((entry) => entry.id === current.roster_member_id);
+      previousRosterStatus = member?.status || null;
+    }
+    const rows = await supabaseLoaRequest("PATCH", {
+      id: `eq.${loaMatch[1]}`,
+      status: "eq.pending",
+    }, {
       status: payload.status,
-      reviewer_discord_id: discordUserId(user),
-      reviewer_name: user.user_metadata?.global_name || user.user_metadata?.name || "Administrator",
+      reviewer_discord_id: actorDiscordId,
+      reviewer_name: reviewerName,
       decision_note: typeof payload.note === "string" ? payload.note.trim().slice(0, 500) : "",
       decided_at: new Date().toISOString(),
+      ...(previousRosterStatus ? { roster_status_before_loa: previousRosterStatus } : {}),
     });
-    if (!rows[0]) throw Object.assign(new Error("LOA request not found."), { status: 404 });
+    if (!rows[0]) throw Object.assign(new Error("This request has already been reviewed."), { status: 409 });
     await sendLoaWebhook(rows[0], payload.status);
     await sendLoaDecisionDm(rows[0]);
     if (payload.status === "approved" && rows[0].roster_member_id) {
@@ -1692,6 +1817,7 @@ async function handleApi(request, response, url) {
       authenticated: Boolean(user),
       isAdmin,
       isSuperAdmin: superAdmin,
+      canManageRequests: superAdmin || roleAdmin || permissions.includes("manage_requests"),
       permissions,
       username: user?.user_metadata?.global_name
         || user?.user_metadata?.full_name

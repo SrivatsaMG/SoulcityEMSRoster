@@ -83,19 +83,42 @@ create table if not exists public.loa_requests (
   request_type text not null default 'loa' check (request_type in ('loa', 'resignation')),
   reason text not null,
   start_date date not null,
-  end_date date not null,
-  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  end_date date,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'ended')),
   reviewer_discord_id text,
   reviewer_name text,
+  roster_status_before_loa text,
+  ended_at timestamptz,
   decision_note text not null default '',
   created_at timestamptz not null default now(),
   decided_at timestamptz,
-  check (end_date >= start_date)
+  constraint loa_requests_date_range_check
+    check (
+      (request_type = 'resignation' and end_date is null)
+      or (request_type = 'loa' and end_date is not null and end_date >= start_date)
+    )
 );
 
 alter table public.loa_requests
   add column if not exists applicant_rank text not null default '',
-  add column if not exists request_type text not null default 'loa';
+  add column if not exists request_type text not null default 'loa',
+  add column if not exists roster_status_before_loa text,
+  add column if not exists ended_at timestamptz;
+
+alter table public.loa_requests alter column end_date drop not null;
+update public.loa_requests set end_date = null where request_type = 'resignation';
+alter table public.loa_requests drop constraint if exists loa_requests_status_check;
+alter table public.loa_requests
+  add constraint loa_requests_status_check
+  check (status in ('pending', 'approved', 'rejected', 'ended'));
+alter table public.loa_requests drop constraint if exists loa_requests_check;
+alter table public.loa_requests drop constraint if exists loa_requests_date_range_check;
+alter table public.loa_requests
+  add constraint loa_requests_date_range_check
+  check (
+    (request_type = 'resignation' and end_date is null)
+    or (request_type = 'loa' and end_date is not null and end_date >= start_date)
+  );
 
 alter table public.loa_requests enable row level security;
 revoke all on public.loa_requests from anon, authenticated;

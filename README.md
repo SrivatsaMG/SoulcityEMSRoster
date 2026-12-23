@@ -61,6 +61,7 @@ Supabase Storage is not currently needed: the app has no user-uploaded images or
 - `POST /api/roster` — add a responder (authorized Discord role)
 - `PATCH /api/roster/:id` — update a responder (authorized Discord role)
 - `DELETE /api/roster/:id` — remove a responder (authorized Discord role)
+- `PATCH /api/loa/:id` — approve/reject requests, extend an approved LOA, or let its applicant end it
 - `POST /api/sheet-sync` — secret-authenticated Google Sheets bridge for roster changes
 
 ## Google Sheets two-way sync
@@ -103,6 +104,8 @@ For an existing Supabase project, run the additive [`supabase/access-permissions
 LOA and resignation webhooks include a clickable link to the request page. To DM applicants their decision as well, set the optional server-side `DISCORD_BOT_TOKEN` in Vercel. The bot must be allowed to create/send DMs to those Discord users; without this token, webhook notifications still work.
 
 The migration also creates the append-only `access_audit_logs` table. The Access Control page records role creation/update/deletion and user access grant/update/removal with actor, timestamp, and before/after state. Access managers can view the 200 most recent entries; all entries remain stored in Supabase.
+
+For an existing deployment, also run [`supabase/loa-lifecycle-migration.sql`](./supabase/loa-lifecycle-migration.sql) to enable LOA ending, extensions, and the single-date resignation format.
 
 ## Tests
 

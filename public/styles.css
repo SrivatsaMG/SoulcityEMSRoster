@@ -242,6 +242,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .request-review-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); font-size: 11px; }
 .request-review-card p { margin: 0; white-space: pre-wrap; }
 .request-note-label { display: grid; gap: 6px; color: var(--muted); font-size: 11px; }
+.request-note-label input { min-height: 38px; border: 1px solid var(--line); border-radius: 6px; background: #0b1120; color: var(--ink); padding: 8px; }
 .request-note-label textarea { min-height: 70px; border: 1px solid var(--line); border-radius: 6px; background: #0b1120; color: var(--ink); padding: 8px; }
 .request-review-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .request-empty { padding: 20px; }

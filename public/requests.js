@@ -18,6 +18,12 @@ function toast(message, isError = false) {
   toast.timeout = window.setTimeout(() => element.classList.remove("visible"), 4000);
 }
 
+function followingDate(value) {
+  const date = new Date(`${value}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...options.headers };
   if (supabaseClient) {
@@ -48,9 +54,15 @@ function renderRequests(requests) {
         <div><span class="request-kind">${isResignation ? "RESIGNATION" : "LEAVE OF ABSENCE"}</span><h2>${escapeHtml(request.applicant_name)}</h2><span>${escapeHtml(request.applicant_rank || "Role unavailable")}${request.discord_id ? ` · Discord ${escapeHtml(request.discord_id)}` : ""}</span></div>
         <strong class="request-status">${escapeHtml(request.status)}</strong>
       </div>
-      <div class="request-review-meta"><span>${isResignation ? "Requested final day" : "Away"}: ${escapeHtml(request.start_date)}${isResignation ? "" : ` – ${escapeHtml(request.end_date)}`}</span><span>Submitted ${escapeHtml(new Date(request.created_at).toLocaleString())}</span></div>
+      <div class="request-review-meta"><span>${isResignation ? "From" : "Away"}: ${escapeHtml(request.start_date)}${isResignation ? "" : ` – ${escapeHtml(request.end_date)}`}</span><span>Submitted ${escapeHtml(new Date(request.created_at).toLocaleString())}</span></div>
       <p>${escapeHtml(request.reason)}</p>
+      ${isResignation && request.status === "approved"
+        ? `<p class="request-decision-note">Approved By: ${escapeHtml(request.reviewer_name || "Administrator")}</p>`
+        : ""}
       ${request.status === "pending" ? `<label class="request-note-label">Decision note (optional)<textarea maxlength="500" data-note-for="${escapeHtml(request.id)}"></textarea></label><div class="request-review-actions"><button class="button button-outline" type="button" data-decision="rejected" data-request-id="${escapeHtml(request.id)}">Reject</button><button class="button button-primary" type="button" data-decision="approved" data-request-id="${escapeHtml(request.id)}">Approve</button></div>` : `<p class="request-decision-note">${request.decision_note ? `Decision note: ${escapeHtml(request.decision_note)}` : ""}</p>`}
+      ${!isResignation && request.status === "approved"
+        ? `<label class="request-note-label">Extend LOA to <input type="date" data-extension-date-for="${escapeHtml(request.id)}" value="" min="${escapeHtml(followingDate(request.end_date))}" required></label><div class="request-review-actions"><button class="button button-outline" type="button" data-extend-loa="${escapeHtml(request.id)}">Save extension</button></div>`
+        : ""}
     </article>`;
   }).join("");
 }
@@ -61,17 +73,29 @@ async function loadRequests() {
 }
 
 document.querySelector("#requests-list").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-decision]");
+  const button = event.target.closest("[data-decision], [data-extend-loa]");
   if (!button) return;
-  const requestId = button.dataset.requestId;
-  const note = document.querySelector(`[data-note-for="${CSS.escape(requestId)}"]`)?.value || "";
+  const requestId = button.dataset.requestId || button.dataset.extendLoa;
+  const isExtension = Boolean(button.dataset.extendLoa);
+  const note = isExtension ? "" : document.querySelector(`[data-note-for="${CSS.escape(requestId)}"]`)?.value || "";
+  const endDate = isExtension
+    ? document.querySelector(`[data-extension-date-for="${CSS.escape(requestId)}"]`)?.value
+    : "";
+  if (isExtension && !endDate) {
+    toast("Choose a new LOA end date.", true);
+    return;
+  }
   button.disabled = true;
   try {
     await api(`/api/loa/${encodeURIComponent(requestId)}`, {
       method: "PATCH",
-      body: JSON.stringify({ status: button.dataset.decision, note }),
+      body: JSON.stringify(isExtension
+        ? { action: "extend", endDate }
+        : { status: button.dataset.decision, note }),
     });
-    toast(button.dataset.decision === "approved" ? "Request approved." : "Request rejected.");
+    toast(isExtension
+      ? "LOA extension saved and sent to Discord."
+      : button.dataset.decision === "approved" ? "Request approved." : "Request rejected.");
     await loadRequests();
   } catch (error) {
     button.disabled = false;
@@ -82,7 +106,7 @@ document.querySelector("#requests-list").addEventListener("click", async (event)
 async function initialize() {
   try {
     const me = await api("/api/me");
-    if (!me.isSuperAdmin && !me.permissions?.includes("manage_requests")) {
+    if (!me.canManageRequests) {
       document.querySelector("#requests-list").innerHTML = '<section class="access-card">Not found.</section>';
       return;
     }

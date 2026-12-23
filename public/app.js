@@ -648,7 +648,7 @@ function openColumnEditor() {
   document.querySelector("#column-dialog").showModal();
 }
 
-function populateMemberPreferences() {
+function populateMemberPreferences(preferredRank = "") {
   const departmentSelect = elements.memberForm?.elements.department;
   if (departmentSelect) {
     const current = departmentSelect.value;
@@ -656,23 +656,27 @@ function populateMemberPreferences() {
     departmentSelect.innerHTML = departments.map((department) => `<option value="${escapeHtml(department)}">${escapeHtml(department)}</option>`).join("");
     if ([...departmentSelect.options].some((option) => option.value === current)) departmentSelect.value = current;
   }
-  const rankInput = document.querySelector("#member-form [name='rank']");
-  const rankOptions = document.querySelector("#member-rank-options");
+  const rankSelect = elements.memberForm?.elements.rank;
   const statusSelect = document.querySelector("#member-form [name='status']");
-  if (rankInput && rankOptions) {
-    const current = rankInput.value;
+  if (rankSelect) {
+    const current = preferredRank || rankSelect.value;
     const department = departmentSelect?.value;
     const configuredRanks = state.departmentRanks[department];
     const ranks = Array.isArray(configuredRanks) && configuredRanks.length
       ? configuredRanks.map((name, index) => ({ name, order: index + 1 }))
-      : state.ranks;
-    rankOptions.innerHTML = ranks
+      : (state.ranks.length
+        ? state.ranks.map((rank) => ({ name: rank.name, order: Number(rank.order) }))
+        : Object.entries(rankHierarchy).map(([name, order]) => ({ name, order })));
+    if (current && !ranks.some((rank) => rank.name === current)) {
+      ranks.push({ name: current, order: Number(elements.memberForm.elements.rankOrder.value) || 99 });
+    }
+    rankSelect.innerHTML = ranks
       .slice()
       .sort((a, b) => Number(a.order) - Number(b.order))
       .map((rank) => `<option value="${escapeHtml(rank.name)}">${escapeHtml(rank.name)}</option>`)
       .join("");
-    if (current) rankInput.value = current;
-    else if (ranks.length) rankInput.value = ranks[0].name;
+    if (current && ranks.some((rank) => rank.name === current)) rankSelect.value = current;
+    else if (ranks.length) rankSelect.value = ranks[0].name;
   }
   if (statusSelect) {
     const current = statusSelect.value;
@@ -688,7 +692,7 @@ function openEditor(member) {
   const form = elements.memberForm;
   if (!form) return;
   form.reset();
-  populateMemberPreferences();
+  populateMemberPreferences(member?.rank || "");
   document.querySelector("#member-id").value = member?.id || "";
   document.querySelector("#editor-title").textContent = member ? "Edit responder" : "Add responder";
   document.querySelector("#save-button").textContent = member ? "Save changes" : "Save responder";
@@ -697,7 +701,7 @@ function openEditor(member) {
   document.querySelector("#form-error").hidden = true;
   form.elements.name.value = member?.name || "";
   form.elements.department.value = member?.department || "EMS";
-  populateMemberPreferences();
+  populateMemberPreferences(member?.rank || "");
   const normalizedRank = member?.rank || state.departmentRanks[form.elements.department.value]?.[0] || state.ranks[0]?.name || "Paramedic";
   form.elements.rank.value = normalizedRank;
   const configuredRanks = state.departmentRanks[form.elements.department.value];
@@ -999,9 +1003,9 @@ elements.shift.addEventListener("change", (event) => setFilter("shift", event.ta
 elements.certification.addEventListener("change", (event) => setFilter("certification", event.target.value));
 if (elements.memberForm) {
   elements.memberForm.addEventListener("submit", saveMember);
-  const rankInput = elements.memberForm.elements.rank;
-  if (rankInput) rankInput.addEventListener("input", () => {
-    const rank = normalizeRank(rankInput.value);
+  const rankSelect = elements.memberForm.elements.rank;
+  if (rankSelect) rankSelect.addEventListener("change", () => {
+    const rank = rankSelect.value;
     const departmentRanks = state.departmentRanks[elements.memberForm.elements.department.value];
     const departmentOrder = Array.isArray(departmentRanks) ? departmentRanks.indexOf(rank) + 1 : 0;
     const globalOrder = state.ranks.find((item) => item.name === rank)?.order;
@@ -1010,13 +1014,13 @@ if (elements.memberForm) {
     }
   });
   elements.memberForm.elements.department.addEventListener("change", () => {
-    const previousRank = rankInput.value;
+    const previousRank = rankSelect.value;
     populateMemberPreferences();
     const departmentRanks = state.departmentRanks[elements.memberForm.elements.department.value];
     if (Array.isArray(departmentRanks) && departmentRanks.length && !departmentRanks.includes(previousRank)) {
-      rankInput.value = departmentRanks[0];
+      rankSelect.value = departmentRanks[0];
     }
-    const rank = rankInput.value;
+    const rank = rankSelect.value;
     const departmentOrder = Array.isArray(departmentRanks) ? departmentRanks.indexOf(rank) + 1 : 0;
     elements.memberForm.elements.rankOrder.value = departmentOrder || state.ranks.find((item) => item.name === rank)?.order || rankHierarchy[rank] || 20;
   });
