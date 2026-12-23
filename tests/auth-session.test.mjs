@@ -383,7 +383,7 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
 
   const initialEndDate = loaRequests[0].end_date;
   const newEndDate = dateOffset(14);
-  const extensionRequest = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
+  const missingExtensionReason = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
     method: "PATCH",
     headers: {
       Cookie: sessionCookie,
@@ -392,11 +392,22 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
     },
     body: JSON.stringify({ action: "request_extension", endDate: newEndDate }),
   });
+  assert.equal(missingExtensionReason.status, 400);
+  const extensionRequest = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
+    method: "PATCH",
+    headers: {
+      Cookie: sessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "request_extension", endDate: newEndDate, reason: "I need more time to recover." }),
+  });
   assert.equal(extensionRequest.status, 200);
   assert.equal((await extensionRequest.json()).teamNotified, true);
   assert.equal(loaRequests[0].end_date, initialEndDate);
   assert.equal(loaRequests[0].extension_status, "pending");
   assert.equal(loaRequests[0].extension_requested_end_date, newEndDate);
+  assert.equal(loaRequests[0].extension_reason, "I need more time to recover.");
   assert.equal(loaRequests.length, 5);
   const duplicateExtension = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
     method: "PATCH",
@@ -405,7 +416,7 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
       Origin: baseUrl,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ action: "request_extension", endDate: dateOffset(21) }),
+    body: JSON.stringify({ action: "request_extension", endDate: dateOffset(21), reason: "I need more recovery time." }),
   });
   assert.equal(duplicateExtension.status, 409);
   const selfApproval = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {

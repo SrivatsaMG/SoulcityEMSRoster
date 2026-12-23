@@ -242,6 +242,7 @@ test("LOA extension requests notify the team and include the approving reviewer"
     end_date: "2027-01-15",
     extension_status: "pending",
     extension_requested_end_date: "2027-01-22",
+    extension_reason: "I need more time to recover.",
     extension_requested_by_name: "Roster User",
     extension_decision_note: "Approved by the team.",
   };
@@ -254,6 +255,9 @@ test("LOA extension requests notify the team and include the approving reviewer"
   )));
   assert.ok(submitted.embeds[0].fields.some((field) => (
     field.name === "Requested end date" && field.value === "2027-01-22"
+  )));
+  assert.ok(submitted.embeds[0].fields.some((field) => (
+    field.name === "Extension reason" && field.value === "I need more time to recover."
   )));
   assert.ok(submitted.content.includes("<@&123456789012345678>"));
   assert.deepEqual(submitted.allowed_mentions, { roles });

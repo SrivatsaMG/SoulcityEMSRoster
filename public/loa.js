@@ -73,9 +73,13 @@ async function loadHistory() {
           : request.extension_status === "rejected"
             ? `<p class="extension-status-note">Extension to ${escapeHtml(request.extension_requested_end_date || "the requested date")} was not approved.${request.extension_decision_note ? ` ${escapeHtml(request.extension_decision_note)}` : ""}</p>`
             : ""}
+      ${request.extension_reason
+        ? `<p class="extension-status-note">Extension reason: ${escapeHtml(request.extension_reason)}</p>`
+        : ""}
       ${request.request_type === "loa" && request.status === "approved" && request.discord_id === profile.discordId
         ? `${request.extension_status !== "pending"
           ? `<label>Request extension to <input type="date" data-extension-date-for="${escapeHtml(request.id)}" min="${escapeHtml(followingDate(request.end_date))}" required></label>
+            <label class="loa-reason">Reason for extension<textarea data-extension-reason-for="${escapeHtml(request.id)}" maxlength="500" minlength="5" required></textarea></label>
             <button class="button button-outline" type="button" data-request-extension="${escapeHtml(request.id)}">Request extension</button>`
           : ""}
           <button class="button button-outline" type="button" data-end-loa="${escapeHtml(request.id)}">End my LOA</button>`
@@ -117,8 +121,15 @@ document.querySelector("#loa-history").addEventListener("click", async (event) =
   const endDate = isExtensionRequest
     ? document.querySelector(`[data-extension-date-for="${CSS.escape(requestId)}"]`)?.value
     : "";
+  const reason = isExtensionRequest
+    ? document.querySelector(`[data-extension-reason-for="${CSS.escape(requestId)}"]`)?.value.trim()
+    : "";
   if (isExtensionRequest && !endDate) {
     toast("Choose a new end date for your extension request.", true);
+    return;
+  }
+  if (isExtensionRequest && (!reason || reason.length < 5)) {
+    toast("Enter a reason of at least 5 characters for your extension request.", true);
     return;
   }
   if (!isExtensionRequest && !window.confirm("End this LOA and restore your previous roster status?")) return;
@@ -126,7 +137,7 @@ document.querySelector("#loa-history").addEventListener("click", async (event) =
   try {
     const result = await api(`/api/loa/${encodeURIComponent(requestId)}`, {
       method: "PATCH",
-      body: JSON.stringify(isExtensionRequest ? { action: "request_extension", endDate } : { action: "end" }),
+      body: JSON.stringify(isExtensionRequest ? { action: "request_extension", endDate, reason } : { action: "end" }),
     });
     toast(isExtensionRequest
       ? result.teamNotified

@@ -1190,6 +1190,9 @@ export function buildLoaWebhookPayload(
       ? [{ name: "Ended on", value: request.ended_at.slice(0, 10), inline: true }]
       : []),
     { name: "Reason", value: request.reason || "Not provided", inline: false },
+    ...((event === "extension_requested" || isExtensionDecision)
+      ? [{ name: "Extension reason", value: request.extension_reason || "Not provided", inline: false }]
+      : []),
     ...(event === "approved"
       ? [{ name: "Approved By", value: approvedBy, inline: true }]
       : []),
@@ -2259,6 +2262,9 @@ async function handleApi(request, response, url) {
       if (!mayExtendLoa(current, actorDiscordId, isAdmin)) {
         throw Object.assign(new Error("Only the person who submitted this LOA or a request manager can extend it."), { status: 403 });
       }
+      if (typeof payload.reason !== "string" || payload.reason.trim().length < 5 || payload.reason.trim().length > 500) {
+        throw Object.assign(new Error("An extension reason of 5 to 500 characters is required."), { status: 400 });
+      }
       if (payload.endDate <= current.end_date) {
         throw Object.assign(new Error("The new end date must be later than the current end date."), { status: 400 });
       }
@@ -2285,6 +2291,7 @@ async function handleApi(request, response, url) {
       }, {
         extension_status: "pending",
         extension_requested_end_date: payload.endDate,
+        extension_reason: payload.reason.trim(),
         extension_requested_by: actorDiscordId,
         extension_requested_by_name: extensionRequesterName,
         extension_requested_at: requestedAt,
