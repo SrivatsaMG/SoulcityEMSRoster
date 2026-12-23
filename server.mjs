@@ -2854,6 +2854,7 @@ async function handleApi(request, response, url) {
       return true;
     }
 
+    await requirePermission(request, "edit_roster");
     const patch = validateMember(await readJson(request), { partial: true });
     if (patch.joinedAt && !isValidDate(patch.joinedAt)) {
       throw Object.assign(new Error("joinedAt must be a valid YYYY-MM-DD date."), { status: 400 });

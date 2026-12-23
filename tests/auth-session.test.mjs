@@ -319,6 +319,18 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   });
   assert.equal(otherRequest.status, 403);
 
+  const unauthorizedRosterEdit = await localFetch(`${baseUrl}/api/roster/responder-1`, {
+    method: "PATCH",
+    headers: {
+      Cookie: sessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ status: "Active" }),
+  });
+  assert.equal(unauthorizedRosterEdit.status, 403);
+  assert.equal(rosterMember.status, "LOA");
+
   const submitApplication = (body) => localFetch(`${baseUrl}/api/loa`, {
     method: "POST",
     headers: {
