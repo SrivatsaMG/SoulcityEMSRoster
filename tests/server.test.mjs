@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildRosterChangeWebhookPayloads,
   buildRosterRepairOrder,
   buildLoaWebhookPayload,
   createAppServer,
@@ -68,6 +69,28 @@ test("repairs roster layout using each department's configured rank structure", 
       rankGroupOrder: ["Chief Medical Officer", "Consultant", "Director", "EMT"],
     },
   );
+});
+
+test("builds readable roster change logs with actor and before/after values", () => {
+  const [payload] = buildRosterChangeWebhookPayloads([{
+    action: "Updated",
+    before: { id: "member-1", name: "Morgan Hayes", department: "EMS" },
+    after: { id: "member-1", name: "Morgan Hayes", department: "Medical Command" },
+  }], {
+    actor: {
+      identities: [{ provider: "discord", id: "manager-1" }],
+      user_metadata: { global_name: "Roster Manager" },
+    },
+    source: "Roster member edited",
+  });
+  assert.equal(payload.embeds[0].title, "ROSTER A-Z CHANGE LOG");
+  assert.match(payload.embeds[0].description, /Roster member edited/);
+  assert.match(payload.embeds[0].description, /Roster Manager/);
+  assert.ok(payload.embeds[0].fields.some((field) => (
+    field.name.includes("Department")
+    && field.value === "Before: EMS\nAfter: Medical Command"
+  )));
+  assert.deepEqual(payload.allowed_mentions, { parse: [] });
 });
 
 test("accepts departments configured outside the default list", () => {

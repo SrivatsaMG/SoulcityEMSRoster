@@ -12,6 +12,7 @@ process.env.DISCORD_LOA_WEBHOOK_URL = "https://discord.test/loa-webhook";
 process.env.DISCORD_LOA_NOTIFY_ROLE_IDS = "123456789012345678";
 process.env.DISCORD_LOA_REMINDER_WEBHOOK_URL = "https://discord.test/loa-reminder-webhook";
 process.env.DISCORD_LOA_REMINDER_ROLE_IDS = "223456789012345678";
+process.env.DISCORD_ROSTER_CHANGE_WEBHOOK_URL = "https://discord.test/roster-webhook";
 process.env.CRON_SECRET = "test-cron-secret";
 process.env.VERCEL = "";
 process.env.KV_REST_API_URL = "https://redis.test";
@@ -227,7 +228,7 @@ globalThis.fetch = async (input, options = {}) => {
   if (url.hostname === "supabase.test" && url.pathname === "/auth/v1/logout") {
     return new Response(null, { status: 204 });
   }
-  if (url.hostname === "discord.test" && ["/loa-webhook", "/loa-reminder-webhook"].includes(url.pathname)) {
+  if (url.hostname === "discord.test" && ["/loa-webhook", "/loa-reminder-webhook", "/roster-webhook"].includes(url.pathname)) {
     const payload = JSON.parse(options.body);
     webhookPayloads.push(payload);
     webhookRequests.push({ url: url.href, payload });
@@ -504,6 +505,12 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   assert.equal(resignationApproval.status, 200);
   assert.equal(rosterMember.status, "Inactive");
   assert.equal(loaRequests.find((row) => row.id === firstResignationRow.id)?.roster_status_before_loa, "Reserve");
+  assert.ok(webhookPayloads.some((payload) => (
+    payload.embeds[0].title === "ROSTER A-Z CHANGE LOG"
+    && payload.embeds[0].fields.some((field) => (
+      field.name.includes("Status") && field.value === "Before: Reserve\nAfter: Inactive"
+    ))
+  )));
 
   const reinitiation = await localFetch(`${baseUrl}/api/loa/${firstResignationRow.id}`, {
     method: "PATCH",
@@ -637,7 +644,7 @@ test("daily LOA cron sends end reminders and restores staff status on expiry", a
   assert.ok(webhookPayloads.some((payload) => payload.embeds[0].title === "LOA ENDED"));
   const refreshedRoster = await localFetch(`${baseUrl}/api/roster`);
   assert.equal(refreshedRoster.status, 200);
-  assert.equal(rosterReads, readsBeforeCachedRequest + 1);
+  assert.equal(rosterReads, readsBeforeCachedRequest + 2);
   const endNotices = webhookPayloads.filter((payload) => payload.embeds[0].title === "LOA ENDED");
   assert.ok(endNotices.every((payload) => payload.allowed_mentions?.roles?.includes("123456789012345678")));
   const reminderRequest = webhookRequests.find(({ payload }) => payload.embeds[0].title === "LOA ENDS TOMORROW");

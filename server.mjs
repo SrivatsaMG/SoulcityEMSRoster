@@ -55,6 +55,7 @@ const GOOGLE_SHEET_SYNC_URL = process.env.GOOGLE_SHEET_SYNC_URL || "";
 const GOOGLE_SHEET_SYNC_SECRET = process.env.GOOGLE_SHEET_SYNC_SECRET || "";
 const DISCORD_LOA_WEBHOOK_URL = process.env.DISCORD_LOA_WEBHOOK_URL || "";
 const DISCORD_LOA_REMINDER_WEBHOOK_URL = process.env.DISCORD_LOA_REMINDER_WEBHOOK_URL || "";
+const DISCORD_ROSTER_CHANGE_WEBHOOK_URL = process.env.DISCORD_ROSTER_CHANGE_WEBHOOK_URL || "";
 const CRON_SECRET = process.env.CRON_SECRET || "";
 const configuredLoaRoleIds = (process.env.DISCORD_LOA_NOTIFY_ROLE_IDS || "")
   .split(",")
@@ -1262,6 +1263,141 @@ export function buildLoaWebhookPayload(
   };
 }
 
+const rosterChangeFields = [
+  ["name", "Name"],
+  ["department", "Department"],
+  ["rank", "Rank"],
+  ["rankOrder", "Rank order"],
+  ["assignment", "Assignment"],
+  ["unitId", "Unit ID"],
+  ["status", "Status"],
+  ["shift", "Shift"],
+  ["certifications", "Certifications"],
+  ["joinedAt", "Joined date"],
+  ["discordId", "Discord ID"],
+  ["notes", "Notes"],
+];
+
+function rosterLogValue(value) {
+  const text = Array.isArray(value) ? value.join(", ") : String(value ?? "");
+  return text.replace(/[\r\n]+/g, " ").trim() || "(empty)";
+}
+
+function rosterValuesEqual(left, right) {
+  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+}
+
+export function buildRosterChangeWebhookPayloads(changes, { actor = null, source = "Roster update" } = {}) {
+  const actorDiscordId = discordUserId(actor);
+  const actorName = actor?.user_metadata?.global_name
+    || actor?.user_metadata?.name
+    || actor?.user_metadata?.full_name
+    || "System";
+  const safeActorName = rosterLogValue(actorName);
+  const safeSource = rosterLogValue(source);
+  const fields = [];
+  for (const change of changes) {
+    const member = change.after || change.before || {};
+    const action = change.action || "Updated";
+    const memberName = rosterLogValue(member.name || "Unnamed member");
+    const memberId = rosterLogValue(member.id || "Unknown ID").slice(0, 40);
+    for (const [key, label] of rosterChangeFields) {
+      const beforeExists = Boolean(change.before) && Object.hasOwn(change.before, key);
+      const afterExists = Boolean(change.after) && Object.hasOwn(change.after, key);
+      if (beforeExists && afterExists && rosterValuesEqual(change.before[key], change.after[key])) continue;
+      if (!beforeExists && !afterExists) continue;
+
+      const fieldName = `${action}: ${memberName} [${memberId}] - ${label}`;
+      const beforeValue = beforeExists ? rosterLogValue(change.before[key]) : null;
+      const afterValue = afterExists ? rosterLogValue(change.after[key]) : null;
+      const value = beforeExists && afterExists
+        ? `Before: ${beforeValue}\nAfter: ${afterValue}`
+        : beforeExists ? `Before: ${beforeValue}` : `After: ${afterValue}`;
+      if (value.length <= 1024) {
+        fields.push({ name: fieldName, value, inline: false });
+      } else {
+        if (beforeExists) fields.push({ name: `${fieldName} (before)`, value: `Before: ${beforeValue}`, inline: false });
+        if (afterExists) fields.push({ name: `${fieldName} (after)`, value: `After: ${afterValue}`, inline: false });
+      }
+    }
+  }
+  if (!fields.length) return [];
+
+  const title = "ROSTER A-Z CHANGE LOG";
+  const description = `**Source:** ${safeSource}\n**Changed by:** ${safeActorName}${actorDiscordId ? ` (<@${actorDiscordId}>)` : ""}`;
+  const timestamp = new Date().toISOString();
+  const payloads = [];
+  let batch = [];
+  let batchLength = title.length + description.length;
+  for (const field of fields) {
+    const fieldLength = field.name.length + field.value.length;
+    if (batch.length && (batch.length >= 25 || batchLength + fieldLength > 5500)) {
+      payloads.push({
+        allowed_mentions: { parse: [] },
+        embeds: [{ title, description, color: 3447003, fields: batch, timestamp }],
+      });
+      batch = [];
+      batchLength = title.length + description.length;
+    }
+    batch.push(field);
+    batchLength += fieldLength;
+  }
+  if (batch.length) {
+    payloads.push({
+      allowed_mentions: { parse: [] },
+      embeds: [{ title, description, color: 3447003, fields: batch, timestamp }],
+    });
+  }
+  return payloads;
+}
+
+function getRosterChangeEntries(beforeRoster, afterRoster) {
+  const beforeById = new Map(beforeRoster.map((member) => [member.id, member]));
+  const afterById = new Map(afterRoster.map((member) => [member.id, member]));
+  const changes = [];
+  for (const before of beforeRoster) {
+    const after = afterById.get(before.id);
+    if (!after) {
+      changes.push({ action: "Removed", before, after: null });
+    } else if (rosterChangeFields.some(([key]) => !rosterValuesEqual(before[key], after[key]))) {
+      changes.push({ action: "Updated", before, after });
+    }
+  }
+  for (const after of afterRoster) {
+    if (!beforeById.has(after.id)) changes.push({ action: "Added", before: null, after });
+  }
+  return changes;
+}
+
+async function sendRosterChangeWebhook(changes, details = {}) {
+  const payloads = buildRosterChangeWebhookPayloads(changes, details);
+  if (!payloads.length) return true;
+  if (!DISCORD_ROSTER_CHANGE_WEBHOOK_URL) {
+    console.warn("Roster changes were saved but DISCORD_ROSTER_CHANGE_WEBHOOK_URL is not configured.");
+    return false;
+  }
+
+  let delivered = true;
+  for (const payload of payloads) {
+    try {
+      const response = await fetch(DISCORD_ROSTER_CHANGE_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) {
+        console.warn(`Roster change webhook delivery failed (HTTP ${response.status}).`);
+        delivered = false;
+      }
+    } catch (error) {
+      console.warn("Roster change webhook delivery failed.", error);
+      delivered = false;
+    }
+  }
+  return delivered;
+}
+
 async function sendLoaWebhook(request, event = "") {
   const isReminder = event === "ending_tomorrow";
   const webhookUrl = isReminder
@@ -1367,7 +1503,7 @@ async function processLoaReminders() {
       if (loa.roster_member_id) {
         await updateRosterMember(loa.roster_member_id, {
           status: loa.roster_status_before_loa || "Active",
-        });
+        }, { source: "LOA ended automatically" });
       }
       await supabaseLoaRequest("PATCH", {
         id: `eq.${loa.id}`,
@@ -1502,29 +1638,38 @@ async function loadRoster() {
   throw Object.assign(new Error("Supabase database credentials are required."), { status: 503 });
 }
 
-async function addRosterMember(member) {
+async function addRosterMember(member, details = {}) {
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("POST", {}, memberToRow(member));
     if (!rows[0]) throw Object.assign(new Error("Supabase did not return the saved responder."), { status: 503 });
     await invalidatePublicRosterCache();
-    return memberFromRow(rows[0]);
+    const created = memberFromRow(rows[0]);
+    await sendRosterChangeWebhook([{ action: "Added", before: null, after: created }], details);
+    return created;
   }
   throw Object.assign(new Error("Supabase database is required to save roster members."), { status: 503 });
 }
 
-async function updateRosterMember(id, patch) {
+async function updateRosterMember(id, patch, details = {}) {
   if (supabaseDatabaseEnabled) {
+    const before = (await loadRoster()).find((member) => member.id === id) || null;
     const rows = await supabaseRosterRequest("PATCH", { id: `eq.${id}` }, memberPatchToRow(patch));
     if (rows[0]) await invalidatePublicRosterCache();
-    return rows[0] ? memberFromRow(rows[0]) : null;
+    const updated = rows[0] ? memberFromRow(rows[0]) : null;
+    if (updated) await sendRosterChangeWebhook([{ action: "Updated", before, after: updated }], details);
+    return updated;
   }
   throw Object.assign(new Error("Supabase database is required to update roster members."), { status: 503 });
 }
 
-async function deleteRosterMember(id) {
+async function deleteRosterMember(id, details = {}) {
   if (supabaseDatabaseEnabled) {
+    const before = (await loadRoster()).find((member) => member.id === id) || null;
     const rows = await supabaseRosterRequest("DELETE", { id: `eq.${id}` });
-    if (rows.length) await invalidatePublicRosterCache();
+    if (rows.length) {
+      await invalidatePublicRosterCache();
+      if (before) await sendRosterChangeWebhook([{ action: "Removed", before, after: null }], details);
+    }
     return rows.length > 0;
   }
   throw Object.assign(new Error("Supabase database is required to delete roster members."), { status: 503 });
@@ -1891,7 +2036,7 @@ export async function parseRosterImport(fileName, base64) {
   return imported;
 }
 
-async function applyRosterImport(imported, mode) {
+async function applyRosterImport(imported, mode, actor) {
   const current = await loadRoster();
   const normalizedImported = imported.map((member) => ({
     ...member,
@@ -1920,6 +2065,10 @@ async function applyRosterImport(imported, mode) {
       else await supabaseRosterRequest("POST", {}, memberToRow(member));
     }
     await invalidatePublicRosterCache();
+    await sendRosterChangeWebhook(getRosterChangeEntries(current, finalRoster), {
+      actor,
+      source: `Roster import (${mode})`,
+    });
   } else {
     throw Object.assign(new Error("Supabase database is required to save imported roster data."), { status: 503 });
   }
@@ -2199,7 +2348,7 @@ async function handleApi(request, response, url) {
         if (rosterMember) {
           await updateRosterMember(rosterMember.id, {
             status: current.roster_status_before_loa || "Active",
-          });
+          }, { actor: user, source: "Resignation reinitiated" });
         }
       }
       const webhookSent = current.status === "reinitiated"
@@ -2247,7 +2396,7 @@ async function handleApi(request, response, url) {
       if (rows[0].roster_member_id) {
         await updateRosterMember(rows[0].roster_member_id, {
           status: rows[0].roster_status_before_loa || "Active",
-        });
+        }, { actor: user, source: "LOA ended by applicant" });
       }
       await supabaseLoaRequest("PATCH", {
         id: `eq.${loaMatch[1]}`,
@@ -2436,6 +2585,9 @@ async function handleApi(request, response, url) {
     if (payload.status === "approved" && resolvedRosterMemberId) {
       await updateRosterMember(resolvedRosterMemberId, {
         status: rows[0].request_type === "resignation" ? "Inactive" : "LOA",
+      }, {
+        actor: user,
+        source: rows[0].request_type === "resignation" ? "Resignation approved" : "LOA approved",
       });
     }
     sendJson(response, 200, rows[0]);
@@ -2628,7 +2780,7 @@ async function handleApi(request, response, url) {
   }
 
   if (url.pathname === "/api/roster/migrate-sheet" && request.method === "POST") {
-    await requireSuperAdmin(request);
+    const actor = await requireSuperAdmin(request);
     if (!GOOGLE_SHEET_SYNC_URL || !GOOGLE_SHEET_SYNC_SECRET) {
       throw Object.assign(new Error("Google Sheet migration settings are not configured."), { status: 503 });
     }
@@ -2651,6 +2803,7 @@ async function handleApi(request, response, url) {
       return validated;
     });
     const current = await loadRoster();
+    const finalById = new Map(current.map((member) => [member.id, member]));
     for (const member of imported) {
       member.id = member.id || randomUUID();
       const existing = current.some((entry) => entry.id === member.id);
@@ -2659,8 +2812,13 @@ async function handleApi(request, response, url) {
       } else {
         await supabaseRosterRequest("POST", {}, memberToRow(member));
       }
+      finalById.set(member.id, member);
     }
     await invalidatePublicRosterCache();
+    await sendRosterChangeWebhook(getRosterChangeEntries(current, [...finalById.values()]), {
+      actor,
+      source: "Google Sheet migration",
+    });
     sendJson(response, 200, { migrated: imported.length });
     return true;
   }
@@ -2843,7 +3001,7 @@ async function handleApi(request, response, url) {
       }
       for (const member of imported) member.department = targetDepartment;
     }
-    const roster = await applyRosterImport(imported, payload.mode);
+    const roster = await applyRosterImport(imported, payload.mode, actor);
     sendJson(response, 200, {
       imported: imported.length,
       total: roster.length,
@@ -2854,13 +3012,13 @@ async function handleApi(request, response, url) {
 
   if (url.pathname === "/api/roster" && request.method === "POST") {
     requireSameOrigin(request);
-    await requirePermission(request, "edit_roster");
+    const actor = await requirePermission(request, "edit_roster");
     const member = validateMember(await readJson(request));
     member.id = randomUUID();
     if (member.joinedAt && !isValidDate(member.joinedAt)) {
       throw Object.assign(new Error("joinedAt must be a valid YYYY-MM-DD date."), { status: 400 });
     }
-    const created = await addRosterMember(member);
+    const created = await addRosterMember(member, { actor, source: "Roster member created" });
     await syncRosterToSheet();
     sendJson(response, 201, created);
     return true;
@@ -2868,7 +3026,7 @@ async function handleApi(request, response, url) {
 
   if (url.pathname === "/api/roster/move-department" && request.method === "POST") {
     requireSameOrigin(request);
-    await requirePermission(request, "edit_roster");
+    const actor = await requirePermission(request, "edit_roster");
     const payload = await readJson(request);
     const ids = Array.isArray(payload.ids) ? [...new Set(payload.ids)] : [];
     if (!ids.length || ids.length > 200 || ids.some((id) => typeof id !== "string" || !/^[a-zA-Z0-9-]{1,100}$/.test(id))) {
@@ -2879,11 +3037,17 @@ async function handleApi(request, response, url) {
     if (!departments.includes(department)) {
       throw Object.assign(new Error("Choose a currently configured department."), { status: 400 });
     }
+    const before = await loadRoster();
+    const beforeSelected = before.filter((member) => ids.includes(member.id));
     const rows = await supabaseRosterRequest("PATCH", { id: `in.(${ids.join(",")})` }, { department });
     await invalidatePublicRosterCache();
     if (rows.length !== ids.length) {
       throw Object.assign(new Error(`Moved ${rows.length} of ${ids.length} selected members. Refresh the roster and verify their departments.`), { status: 409 });
     }
+    await sendRosterChangeWebhook(getRosterChangeEntries(beforeSelected, rows.map(memberFromRow)), {
+      actor,
+      source: `Department changed to ${department}`,
+    });
     sendJson(response, 200, { moved: rows.length, department });
     return true;
   }
@@ -2892,8 +3056,8 @@ async function handleApi(request, response, url) {
   if (match && ["PATCH", "DELETE"].includes(request.method)) {
     requireSameOrigin(request);
     if (request.method === "DELETE") {
-      await requirePermission(request, "delete_roster");
-      const deleted = await deleteRosterMember(match[1]);
+      const actor = await requirePermission(request, "delete_roster");
+      const deleted = await deleteRosterMember(match[1], { actor, source: "Roster member deleted" });
       if (!deleted) {
         sendJson(response, 404, { error: "Responder not found." });
         return true;
@@ -2904,12 +3068,12 @@ async function handleApi(request, response, url) {
       return true;
     }
 
-    await requirePermission(request, "edit_roster");
+    const actor = await requirePermission(request, "edit_roster");
     const patch = validateMember(await readJson(request), { partial: true });
     if (patch.joinedAt && !isValidDate(patch.joinedAt)) {
       throw Object.assign(new Error("joinedAt must be a valid YYYY-MM-DD date."), { status: 400 });
     }
-    const updated = await updateRosterMember(match[1], patch);
+    const updated = await updateRosterMember(match[1], patch, { actor, source: "Roster member edited" });
     if (!updated) {
       sendJson(response, 404, { error: "Responder not found." });
       return true;
