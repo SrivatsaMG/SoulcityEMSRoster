@@ -20,13 +20,15 @@ The local JSON starter roster is fictional; replace it with approved community r
 ## Deploy to Vercel
 
 1. Import the GitHub repository into Vercel. The included [`vercel.json`](./vercel.json) configures the public assets and routes API requests to a Node.js serverless function.
-2. In **Project Settings → Environment Variables**, add `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DISCORD_GUILD_ID`, `DISCORD_ADMIN_ROLE_ID`, `DISCORD_LOA_WEBHOOK_URL`, and a strong random `CRON_SECRET`. Set `DISCORD_LOA_NOTIFY_ROLE_IDS` to a comma-separated list of Discord role IDs to ping for extension approvals and LOA end notices. Use the same values as the local `.env`; keep secrets private.
+2. In **Project Settings → Environment Variables**, add `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DISCORD_GUILD_ID`, `DISCORD_ADMIN_ROLE_ID`, `DISCORD_LOA_WEBHOOK_URL`, and a strong random `CRON_SECRET`. Set `DISCORD_LOA_NOTIFY_ROLE_IDS` to a comma-separated list of Discord role IDs to ping for extension approvals and LOA end notices. For optional roster caching, also add Upstash's `KV_REST_API_URL` and `KV_REST_API_TOKEN`. Use the same values as the local `.env`; keep secrets private.
 3. Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor if you have not already created the roster table.
 4. Add your production Vercel domain to Supabase **Authentication → URL Configuration → Redirect URLs**. Set `PUBLIC_BASE_URL` in Vercel only if you need to override the production domain Vercel detects.
 5. Redeploy after setting the environment variables.
    - Use the **publishable/anon** key for `SUPABASE_ANON_KEY`. It remains server-side; never set `sb_secret_*` as the anon key.
 
 Vercel's filesystem is not persistent, so roster reads and edits require the Supabase database configuration above. Without it, the API returns a configuration error instead of attempting to save changes to temporary serverless storage.
+
+Upstash Redis is optional. When `KV_REST_API_URL` and `KV_REST_API_TOKEN` are configured, the public `/api/roster` response is cached for 30 seconds and invalidated after roster writes. The cache excludes Discord IDs and internal notes; LOA requests, access permissions, and roster views that include internal notes are not cached. If Redis is unavailable, the server logs the cache failure and reads from Supabase as usual.
 
 ## Configure Supabase
 
@@ -38,6 +40,7 @@ Vercel's filesystem is not persistent, so roster reads and edits require the Sup
    - `SUPABASE_URL`
    - `SUPABASE_ANON_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY`
+   - Optional: `KV_REST_API_URL` and `KV_REST_API_TOKEN`
    - `DISCORD_GUILD_ID`
    - `DISCORD_ADMIN_ROLE_ID`
 6. Restart the server.

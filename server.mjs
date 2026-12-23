@@ -42,6 +42,12 @@ const RANK_HIERARCHY = Object.freeze({
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || "";
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const UPSTASH_REST_URL = (
+  process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || ""
+).replace(/\/$/, "");
+const UPSTASH_REST_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || "";
+const PUBLIC_ROSTER_CACHE_KEY = "soulcity:public-roster:v1";
+const PUBLIC_ROSTER_CACHE_TTL_SECONDS = 30;
 const DISCORD_GUILD_ID = process.env.DISCORD_GUILD_ID || "";
 const DISCORD_ADMIN_ROLE_ID = process.env.DISCORD_ADMIN_ROLE_ID || "";
 const SUPER_ADMIN_DISCORD_ID = process.env.SUPER_ADMIN_DISCORD_ID || "1102116373703954513";
@@ -65,6 +71,10 @@ if (uniqueLoaRoleIds.length > DISCORD_LOA_NOTIFY_ROLE_IDS.length) {
 }
 const supabaseAuthEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 const supabaseDatabaseEnabled = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
+const upstashCacheEnabled = Boolean(UPSTASH_REST_URL && UPSTASH_REST_TOKEN);
+if (Boolean(UPSTASH_REST_URL) !== Boolean(UPSTASH_REST_TOKEN)) {
+  console.warn("Upstash cache requires both KV_REST_API_URL and KV_REST_API_TOKEN; caching is disabled.");
+}
 const SESSION_COOKIE_NAME = "soulcity_session";
 const PKCE_COOKIE_NAME = "soulcity_pkce";
 const SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
@@ -1362,6 +1372,79 @@ async function sendLoaDecisionDm(request) {
   }
 }
 
+async function upstashCommand(command, ...args) {
+  const response = await fetch(`${UPSTASH_REST_URL}/pipeline`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${UPSTASH_REST_TOKEN}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify([[command, ...args]]),
+    signal: AbortSignal.timeout(1500),
+  });
+  if (!response.ok) {
+    throw new Error(`Upstash Redis returned HTTP ${response.status}.`);
+  }
+  const results = await response.json();
+  const result = Array.isArray(results) ? results[0] : null;
+  if (!result || result.error || !Object.hasOwn(result, "result")) {
+    throw new Error(result?.error || "Upstash Redis returned an invalid command response.");
+  }
+  return result.result;
+}
+
+async function readPublicRosterCache() {
+  if (!upstashCacheEnabled) return null;
+  try {
+    const cached = await upstashCommand("GET", PUBLIC_ROSTER_CACHE_KEY);
+    if (typeof cached !== "string") return null;
+    const payload = JSON.parse(cached);
+    if (!Array.isArray(payload?.members) || !payload.summary) {
+      throw new Error("The cached public roster has an invalid shape.");
+    }
+    return payload;
+  } catch (error) {
+    console.warn("Upstash roster cache read failed; falling back to Supabase.", error);
+    return null;
+  }
+}
+
+async function writePublicRosterCache(payload) {
+  if (!upstashCacheEnabled) return;
+  try {
+    await upstashCommand(
+      "SET",
+      PUBLIC_ROSTER_CACHE_KEY,
+      JSON.stringify(payload),
+      "EX",
+      String(PUBLIC_ROSTER_CACHE_TTL_SECONDS),
+    );
+  } catch (error) {
+    console.warn("Upstash roster cache write failed; serving from Supabase.", error);
+  }
+}
+
+async function invalidatePublicRosterCache() {
+  if (!upstashCacheEnabled) return;
+  try {
+    await upstashCommand("DEL", PUBLIC_ROSTER_CACHE_KEY);
+  } catch (error) {
+    console.warn("Upstash roster cache invalidation failed; cached data will expire by TTL.", error);
+  }
+}
+
+function publicRosterResponse(roster) {
+  return {
+    members: roster.map(({ discordId, notes, ...publicMember }) => publicMember),
+    summary: {
+      total: roster.length,
+      active: roster.filter((member) => member.status === "Active").length,
+      reserve: roster.filter((member) => member.status === "Reserve").length,
+      loa: roster.filter((member) => member.status === "LOA").length,
+    },
+  };
+}
+
 async function loadRoster() {
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("GET", { order: "rank_order.asc" });
@@ -1374,6 +1457,7 @@ async function addRosterMember(member) {
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("POST", {}, memberToRow(member));
     if (!rows[0]) throw Object.assign(new Error("Supabase did not return the saved responder."), { status: 503 });
+    await invalidatePublicRosterCache();
     return memberFromRow(rows[0]);
   }
   throw Object.assign(new Error("Supabase database is required to save roster members."), { status: 503 });
@@ -1382,6 +1466,7 @@ async function addRosterMember(member) {
 async function updateRosterMember(id, patch) {
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("PATCH", { id: `eq.${id}` }, memberPatchToRow(patch));
+    if (rows[0]) await invalidatePublicRosterCache();
     return rows[0] ? memberFromRow(rows[0]) : null;
   }
   throw Object.assign(new Error("Supabase database is required to update roster members."), { status: 503 });
@@ -1390,6 +1475,7 @@ async function updateRosterMember(id, patch) {
 async function deleteRosterMember(id) {
   if (supabaseDatabaseEnabled) {
     const rows = await supabaseRosterRequest("DELETE", { id: `eq.${id}` });
+    if (rows.length) await invalidatePublicRosterCache();
     return rows.length > 0;
   }
   throw Object.assign(new Error("Supabase database is required to delete roster members."), { status: 503 });
@@ -1784,6 +1870,7 @@ async function applyRosterImport(imported, mode) {
       if (existing) await supabaseRosterRequest("PATCH", { id: `eq.${member.id}` }, memberPatchToRow(member));
       else await supabaseRosterRequest("POST", {}, memberToRow(member));
     }
+    await invalidatePublicRosterCache();
   } else {
     throw Object.assign(new Error("Supabase database is required to save imported roster data."), { status: 503 });
   }
@@ -2047,7 +2134,7 @@ async function handleApi(request, response, url) {
       const currentRows = await supabaseLoaRequest("GET", { id: `eq.${loaMatch[1]}` });
       const current = currentRows[0];
       if (!current) throw Object.assign(new Error("Resignation request not found."), { status: 404 });
-      if (current.request_type !== "resignation" || !["pending", "approved", "rejected"].includes(current.status)) {
+      if (current.request_type !== "resignation") {
         throw Object.assign(new Error("This resignation cannot be reinitiated."), { status: 409 });
       }
       const rows = await supabaseLoaRequest("PATCH", {
@@ -2464,6 +2551,7 @@ async function handleApi(request, response, url) {
         await supabaseRosterRequest("POST", {}, memberToRow(member));
       }
     }
+    await invalidatePublicRosterCache();
     sendJson(response, 200, { migrated: imported.length });
     return true;
   }
@@ -2476,22 +2564,29 @@ async function handleApi(request, response, url) {
   }
 
   if (request.method === "GET" && url.pathname === "/api/roster") {
-    const roster = await loadRoster();
     const user = await authenticateUser(request);
     const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
     const canViewInternal = isAdmin
       || await hasPermission(user, "view_internal_notes", getDiscordProviderToken(request));
-    sendJson(response, 200, {
-      members: canViewInternal
-        ? roster
-        : roster.map(({ discordId, notes, ...publicMember }) => publicMember),
-      summary: {
-        total: roster.length,
-        active: roster.filter((member) => member.status === "Active").length,
-        reserve: roster.filter((member) => member.status === "Reserve").length,
-        loa: roster.filter((member) => member.status === "LOA").length,
-      },
-    });
+    const rosterResponse = canViewInternal ? null : await readPublicRosterCache();
+    if (rosterResponse) {
+      sendJson(response, 200, rosterResponse);
+      return true;
+    }
+    const roster = await loadRoster();
+    const responsePayload = canViewInternal
+      ? {
+        members: roster,
+        summary: {
+          total: roster.length,
+          active: roster.filter((member) => member.status === "Active").length,
+          reserve: roster.filter((member) => member.status === "Reserve").length,
+          loa: roster.filter((member) => member.status === "LOA").length,
+        },
+      }
+      : publicRosterResponse(roster);
+    if (!canViewInternal) await writePublicRosterCache(responsePayload);
+    sendJson(response, 200, responsePayload);
     return true;
   }
 
@@ -2662,6 +2757,7 @@ async function handleApi(request, response, url) {
       throw Object.assign(new Error("Choose a currently configured department."), { status: 400 });
     }
     const rows = await supabaseRosterRequest("PATCH", { id: `in.(${ids.join(",")})` }, { department });
+    await invalidatePublicRosterCache();
     if (rows.length !== ids.length) {
       throw Object.assign(new Error(`Moved ${rows.length} of ${ids.length} selected members. Refresh the roster and verify their departments.`), { status: 409 });
     }

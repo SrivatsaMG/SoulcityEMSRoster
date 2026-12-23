@@ -12,6 +12,8 @@ process.env.DISCORD_LOA_WEBHOOK_URL = "https://discord.test/loa-webhook";
 process.env.DISCORD_LOA_NOTIFY_ROLE_IDS = "123456789012345678";
 process.env.CRON_SECRET = "test-cron-secret";
 process.env.VERCEL = "";
+process.env.KV_REST_API_URL = "https://redis.test";
+process.env.KV_REST_API_TOKEN = "test-redis-token";
 
 function dateOffset(days) {
   const date = new Date();
@@ -87,12 +89,27 @@ const loaRequests = [
   },
 ];
 const rosterMember = { id: "responder-1", status: "LOA" };
+const rosterRows = [];
 const webhookPayloads = [];
+const upstashCache = new Map();
+let rosterReads = 0;
 
 let exchangedVerifier = "";
 const localFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (input, options = {}) => {
   const url = new URL(input);
+  if (url.hostname === "redis.test" && url.pathname === "/pipeline") {
+    const results = JSON.parse(options.body).map(([command, ...args]) => {
+      if (command === "GET") return { result: upstashCache.get(args[0]) ?? null };
+      if (command === "SET") {
+        upstashCache.set(args[0], args[1]);
+        return { result: "OK" };
+      }
+      if (command === "DEL") return { result: upstashCache.delete(args[0]) ? 1 : 0 };
+      throw new Error(`Unexpected Upstash command: ${command}`);
+    });
+    return new Response(JSON.stringify(results), { status: 200 });
+  }
   if (url.hostname === "supabase.test" && url.pathname === "/auth/v1/token" && url.searchParams.get("grant_type") === "pkce") {
     const body = JSON.parse(options.body);
     assert.ok(["test-auth-code", "manager-auth-code"].includes(body.auth_code));
@@ -149,9 +166,22 @@ globalThis.fetch = async (input, options = {}) => {
       return new Response(JSON.stringify(matched), { status: 200 });
     }
   }
-  if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/roster_members" && options.method === "PATCH") {
-    Object.assign(rosterMember, JSON.parse(options.body));
-    return new Response(JSON.stringify([rosterMember]), { status: 200 });
+  if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/roster_members") {
+    if (options.method === "PATCH") {
+      const patch = JSON.parse(options.body);
+      const idFilter = url.searchParams.get("id") || "";
+      const matchingRows = rosterRows.filter((row) => row.id === idFilter.slice(3));
+      if (matchingRows.length) {
+        for (const row of matchingRows) Object.assign(row, patch);
+        return new Response(JSON.stringify(matchingRows), { status: 200 });
+      }
+      Object.assign(rosterMember, patch);
+      return new Response(JSON.stringify([rosterMember]), { status: 200 });
+    }
+    if (!options.method || options.method === "GET") {
+      rosterReads += 1;
+      return new Response(JSON.stringify(rosterRows), { status: 200 });
+    }
   }
   if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/roster_members") {
     return new Response(JSON.stringify([]), { status: 200 });
@@ -378,11 +408,34 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   });
   assert.equal(reinitiation.status, 200);
   assert.equal((await reinitiation.json()).status, "reinitiated");
+  const alreadyReinitiated = await localFetch(`${baseUrl}/api/loa/${firstResignationRow.id}`, {
+    method: "PATCH",
+    headers: {
+      Cookie: managerSessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "reinitiate_resignation" }),
+  });
+  assert.equal(alreadyReinitiated.status, 200);
+  assert.equal((await alreadyReinitiated.json()).status, "reinitiated");
   const secondResignation = await submitApplication(resignationPayload);
   assert.equal(secondResignation.status, 201);
-  assert.equal((await secondResignation.json()).status, "pending");
+  const secondResignationRow = await secondResignation.json();
+  assert.equal(secondResignationRow.status, "pending");
   const duplicateSecondResignation = await submitApplication(resignationPayload);
   assert.equal(duplicateSecondResignation.status, 409);
+  const nextReinitiation = await localFetch(`${baseUrl}/api/loa/${secondResignationRow.id}`, {
+    method: "PATCH",
+    headers: {
+      Cookie: managerSessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "reinitiate_resignation" }),
+  });
+  assert.equal(nextReinitiation.status, 200);
+  assert.equal((await nextReinitiation.json()).status, "reinitiated");
 
   const csrfRejected = await localFetch(`${baseUrl}/api/auth/logout`, {
     method: "POST",
@@ -399,6 +452,37 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   });
   assert.equal(logout.status, 200);
   assert.ok(responseCookies(logout).some((value) => value.startsWith("soulcity_session=;") && value.includes("Max-Age=0")));
+
+  rosterRows.push({
+    id: "cache-test-member",
+    name: "Cached Responder",
+    department: "EMS",
+    rank: "Paramedic",
+    rank_order: 10,
+    assignment: "Medic",
+    unit_id: "EMS-1",
+    status: "Active",
+    shift: "Day",
+    certifications: [],
+    joined_at: "2026-01-01",
+    discord_id: "private-discord-id",
+    notes: "private internal note",
+  });
+  const readsBeforeCache = rosterReads;
+  const firstRosterRead = await localFetch(`${baseUrl}/api/roster`, {
+    headers: { Cookie: sessionCookie },
+  });
+  assert.equal(firstRosterRead.status, 200);
+  const publicRoster = await firstRosterRead.json();
+  assert.equal(rosterReads, readsBeforeCache + 1);
+  assert.equal(publicRoster.members.length, 1);
+  assert.equal("discordId" in publicRoster.members[0], false);
+  assert.equal("notes" in publicRoster.members[0], false);
+  const secondRosterRead = await localFetch(`${baseUrl}/api/roster`, {
+    headers: { Cookie: sessionCookie },
+  });
+  assert.equal(secondRosterRead.status, 200);
+  assert.equal(rosterReads, readsBeforeCache + 1);
 });
 
 test("daily LOA cron sends end reminders and restores staff status on expiry", async (t) => {
@@ -411,6 +495,11 @@ test("daily LOA cron sends end reminders and restores staff status on expiry", a
 
   const unauthorized = await localFetch(`${baseUrl}/api/loa/reminders`);
   assert.equal(unauthorized.status, 401);
+
+  const readsBeforeCachedRequest = rosterReads;
+  const cachedRoster = await localFetch(`${baseUrl}/api/roster`);
+  assert.equal(cachedRoster.status, 200);
+  assert.equal(rosterReads, readsBeforeCachedRequest);
 
   const response = await localFetch(`${baseUrl}/api/loa/reminders`, {
     headers: { Authorization: "Bearer test-cron-secret" },
@@ -432,6 +521,9 @@ test("daily LOA cron sends end reminders and restores staff status on expiry", a
   assert.equal(rosterMember.status, "Reserve");
   assert.ok(webhookPayloads.some((payload) => payload.embeds[0].title === "LOA ENDS TOMORROW"));
   assert.ok(webhookPayloads.some((payload) => payload.embeds[0].title === "LOA ENDED"));
+  const refreshedRoster = await localFetch(`${baseUrl}/api/roster`);
+  assert.equal(refreshedRoster.status, 200);
+  assert.equal(rosterReads, readsBeforeCachedRequest + 1);
   const endNotices = webhookPayloads.filter((payload) => (
     payload.embeds[0].title === "LOA ENDS TOMORROW" || payload.embeds[0].title === "LOA ENDED"
   ));

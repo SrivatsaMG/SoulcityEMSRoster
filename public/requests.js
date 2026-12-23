@@ -85,7 +85,7 @@ function renderRequests(requests) {
       ${!extensionPending && request.extension_status === "approved"
         ? `<p class="request-decision-note">Extension approved by ${escapeHtml(request.extension_reviewer_name || "the team")} through ${escapeHtml(request.end_date)}.</p>`
         : ""}
-      ${isResignation && isLatestResignation && request.status !== "reinitiated"
+      ${isResignation && isLatestResignation
         ? `<div class="request-review-actions"><button class="button button-outline" type="button" data-reinitiate-resignation data-request-id="${escapeHtml(request.id)}">Reinitiate resignation</button></div>`
         : ""}
       ${isResignation && isLatestResignation && request.status === "reinitiated"
