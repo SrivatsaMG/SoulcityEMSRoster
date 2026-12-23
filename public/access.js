@@ -141,6 +141,11 @@ function renderRoles() {
       : '<li class="role-no-members">No users assigned</li>';
     return `<article class="role-card">
       <div class="role-card-heading"><strong>${escapeHtml(role.name)}</strong><span>${permissionCount} permissions</span></div>
+      <button class="button button-outline" type="button" data-edit-role="${escapeHtml(role.id)}">Edit role name</button>
+      <form class="role-name-edit" data-role-name-form="${escapeHtml(role.id)}" hidden>
+        <label>Role name<input name="name" maxlength="100" required value="${escapeHtml(role.name)}"></label>
+        <div><button class="button button-primary" type="submit">Save name</button><button class="button button-outline" type="button" data-cancel-role-name>Cancel</button></div>
+      </form>
       <div class="role-members"><span class="role-members-title">Assigned users (${members.length})</span><ul>${memberList}</ul></div>
       <button class="button button-danger" type="button" data-delete-role="${escapeHtml(role.id)}">Delete role</button>
     </article>`;
@@ -234,12 +239,52 @@ document.querySelector("#role-form").addEventListener("submit", async (event) =>
 });
 
 document.querySelector("#role-list").addEventListener("click", async (event) => {
+  const editButton = event.target.closest("[data-edit-role]");
+  if (editButton) {
+    const form = editButton.closest(".role-card")?.querySelector("[data-role-name-form]");
+    if (form) {
+      form.hidden = false;
+      form.querySelector("input").focus();
+    }
+    return;
+  }
+  if (event.target.closest("[data-cancel-role-name]")) {
+    const form = event.target.closest("[data-role-name-form]");
+    if (form) {
+      const role = roles.find((item) => item.id === form.dataset.roleNameForm);
+      form.querySelector("input").value = role?.name || "";
+      form.hidden = true;
+    }
+    return;
+  }
   const button = event.target.closest("[data-delete-role]");
   if (!button) return;
   if (!window.confirm("Delete this role? Users assigned to it will lose inherited permissions.")) return;
   try {
     await api(`/api/access-roles/${encodeURIComponent(button.dataset.deleteRole)}`, { method: "DELETE" });
     toast("Role deleted.");
+    await loadRoles();
+    await loadUsers();
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+
+document.querySelector("#role-list").addEventListener("submit", async (event) => {
+  const form = event.target.closest("[data-role-name-form]");
+  if (!form) return;
+  event.preventDefault();
+  const name = form.querySelector("input").value.trim();
+  if (!name) {
+    toast("Enter a role name.", true);
+    return;
+  }
+  try {
+    await api(`/api/access-roles/${encodeURIComponent(form.dataset.roleNameForm)}`, {
+      method: "PUT",
+      body: JSON.stringify({ name }),
+    });
+    toast("Role name updated.");
     await loadRoles();
     await loadUsers();
   } catch (error) {
@@ -278,7 +323,7 @@ async function initialize() {
       window.location.href = "/";
       return;
     }
-    renderDiscordProfile("#access-profile", me, `Super admin · ${me.username}`);
+    renderDiscordProfile("#access-profile", me, me.username);
     document.querySelector("#access-signout").hidden = false;
     await loadRoles();
     await loadUsers();

@@ -57,7 +57,36 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .nav-notification-dot[hidden] { display: none; }
 .topbar-actions { display: flex; align-items: center; gap: 10px; }
 .account-chip { display: inline-flex; max-width: 220px; min-height: 40px; align-items: center; gap: 8px; padding: 4px 11px 4px 5px; border: 1px solid rgba(151, 174, 231, .16); border-radius: 999px; background: rgba(16, 24, 45, .78); }
+.account-chip[hidden] { display: none; }
+.profile-menu.account-chip { position: relative; display: block; max-width: none; min-height: 0; padding: 0; border: 0; background: none; }
+.profile-trigger { display: flex; max-width: 240px; min-height: 44px; align-items: center; gap: 10px; padding: 5px 12px 5px 6px; border: 1px solid rgba(151, 174, 231, .2); border-radius: 999px; background: linear-gradient(135deg, rgba(21, 32, 57, .96), rgba(13, 20, 38, .94)); color: var(--ink); cursor: pointer; text-align: left; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.profile-trigger:hover, .profile-trigger:focus-visible, .profile-menu-open .profile-trigger { border-color: rgba(117, 153, 222, .58); box-shadow: 0 0 0 3px rgba(117, 153, 222, .1); outline: none; }
+.profile-trigger:active { transform: translateY(1px); }
+.profile-trigger-avatar { position: relative; display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 50%; background: linear-gradient(135deg, rgba(196, 74, 61, .38), rgba(88, 101, 242, .38)); }
+.profile-trigger-avatar .discord-avatar, .profile-trigger-avatar .discord-avatar-fallback { width: 34px; height: 34px; flex-basis: 34px; }
+.profile-trigger-copy { display: grid; min-width: 0; gap: 3px; }
+.profile-trigger-copy .account-name { max-width: 150px; overflow: hidden; color: #f4f7ff; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.profile-trigger-role { overflow: hidden; color: #a7b6d5; font: 500 8px/1.2 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.profile-chevron { margin-left: 2px; color: #91a2c5; font-size: 17px; line-height: 1; transition: transform .16s ease; }
+.profile-menu-open .profile-chevron { transform: rotate(180deg); }
+.profile-panel { position: absolute; z-index: 20; top: calc(100% + 10px); right: 0; width: min(320px, calc(100vw - 32px)); padding: 16px; border: 1px solid rgba(151, 174, 231, .22); border-radius: 16px; background: linear-gradient(145deg, rgba(19, 29, 52, .99), rgba(9, 15, 29, .99)); box-shadow: 0 18px 48px rgba(0, 0, 0, .45), inset 0 1px rgba(255, 255, 255, .04); animation: profile-panel-in .16s ease-out; }
+.profile-panel[hidden] { display: none; }
+.profile-panel-heading { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid rgba(151, 174, 231, .14); }
+.profile-panel-avatar { width: 48px; height: 48px; flex: 0 0 48px; font-size: 13px; }
+.profile-panel-identity { display: grid; min-width: 0; gap: 5px; }
+.profile-panel-identity strong { overflow: hidden; color: #f4f7ff; font: 700 14px/1.25 var(--display); text-overflow: ellipsis; white-space: nowrap; }
+.profile-panel-identity span { color: #9caccb; font-size: 10px; }
+.profile-details { display: grid; gap: 11px; margin: 14px 0 0; }
+.profile-details div { display: grid; gap: 4px; }
+.profile-details dt { color: #8d9cba; font: 600 8px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.profile-details dd { margin: 0; color: #e5ebf8; font-size: 11px; }
+.profile-details .profile-user-id { overflow-wrap: anywhere; color: #aebdde; font: 500 10px/1.4 var(--mono); }
+.profile-permissions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(151, 174, 231, .14); }
+.profile-permission-badge { padding: 5px 7px; border: 1px solid rgba(117, 153, 222, .22); border-radius: 999px; background: rgba(117, 153, 222, .09); color: #cbd9f4; font-size: 9px; }
+@keyframes profile-panel-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 .discord-avatar, .discord-avatar-fallback { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; overflow: hidden; border: 1px solid rgba(151, 174, 231, .3); border-radius: 50%; background: linear-gradient(145deg, #353b74, #962318); color: #fff; font: 700 10px var(--mono); object-fit: cover; }
+.discord-avatar[hidden], .discord-avatar-fallback[hidden] { display: none; }
+.profile-panel-avatar.discord-avatar, .profile-panel-avatar.discord-avatar-fallback { width: 48px; height: 48px; flex-basis: 48px; font-size: 13px; }
 .account-chip .account-name { max-width: 160px; }
 .login-button:not([hidden]) { border-color: rgba(88, 101, 242, .5); background: rgba(88, 101, 242, .15); }
 .login-button:not([hidden]):hover { border-color: #7983ff; background: rgba(88, 101, 242, .26); }
@@ -76,6 +105,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .role-card strong { color: var(--ink); }
 .role-card span { color: var(--muted); font-size: 10px; }
 .role-card-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.role-name-edit { display: grid; gap: 8px; }
+.role-name-edit[hidden] { display: none; }
+.role-name-edit label { display: grid; gap: 6px; color: var(--muted); font-size: 10px; }
+.role-name-edit input { min-width: 0; height: 38px; padding: 0 10px; border: 1px solid rgba(117,153,222,.28); border-radius: 8px; background: rgba(7,12,26,.55); color: var(--ink); }
+.role-name-edit > div { display: flex; flex-wrap: wrap; gap: 7px; }
 .role-members { display: grid; gap: 4px; }
 .role-members-title { color: var(--muted); font: 500 9px var(--mono); text-transform: uppercase; }
 .role-members ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }

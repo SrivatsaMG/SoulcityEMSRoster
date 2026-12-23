@@ -215,9 +215,7 @@ function renderAuth(user) {
     logout.hidden = !user.authenticated;
     logout.title = user.username ? `Signed in as ${user.username}` : "Sign out";
   }
-  renderDiscordProfile("#account-profile", user, user.username
-    ? `${state.isSuperAdmin ? "Super admin · " : ""}${user.username}`
-    : "");
+  renderDiscordProfile("#account-profile", user, user.username);
   if (add) add.hidden = !state.canEditRoster;
   if (importButton) importButton.hidden = !state.canEditRoster;
   if (columnButton) columnButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");

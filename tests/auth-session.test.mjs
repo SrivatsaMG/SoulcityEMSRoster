@@ -10,6 +10,8 @@ process.env.DISCORD_ADMIN_ROLE_ID = "test-admin";
 process.env.PUBLIC_BASE_URL = "https://roster.test";
 process.env.DISCORD_LOA_WEBHOOK_URL = "https://discord.test/loa-webhook";
 process.env.DISCORD_LOA_NOTIFY_ROLE_IDS = "123456789012345678";
+process.env.DISCORD_LOA_REMINDER_WEBHOOK_URL = "https://discord.test/loa-reminder-webhook";
+process.env.DISCORD_LOA_REMINDER_ROLE_IDS = "223456789012345678";
 process.env.CRON_SECRET = "test-cron-secret";
 process.env.VERCEL = "";
 process.env.KV_REST_API_URL = "https://redis.test";
@@ -91,6 +93,11 @@ const loaRequests = [
 const rosterMember = { id: "responder-1", status: "LOA" };
 const rosterRows = [];
 const webhookPayloads = [];
+const webhookRequests = [];
+const accessRoles = [
+  { id: "role-1", name: "Original Team", permissions: { manage_requests: true } },
+];
+const accessAuditRows = [];
 const upstashCache = new Map();
 let rosterReads = 0;
 
@@ -132,7 +139,32 @@ globalThis.fetch = async (input, options = {}) => {
     }), { status: 200 });
   }
   if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/access_permissions") {
-    return new Response("[]", { status: 200 });
+    return new Response(JSON.stringify([{
+      discord_id: "manager-discord-id",
+      display_name: "Roster Manager",
+      role_ids: [],
+      manage_access: true,
+    }]), { status: 200 });
+  }
+  if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/access_roles") {
+    if (options.method === "GET") return new Response(JSON.stringify(accessRoles), { status: 200 });
+    if (options.method === "POST") {
+      const savedRole = JSON.parse(options.body);
+      const existingRoleIndex = accessRoles.findIndex((role) => role.id === savedRole.id);
+      if (existingRoleIndex >= 0) accessRoles[existingRoleIndex] = savedRole;
+      else accessRoles.push(savedRole);
+      return new Response(JSON.stringify([savedRole]), { status: 201 });
+    }
+    if (options.method === "DELETE") {
+      const idFilter = url.searchParams.get("id") || "";
+      const index = accessRoles.findIndex((role) => role.id === idFilter.slice(3));
+      if (index >= 0) accessRoles.splice(index, 1);
+      return new Response(null, { status: 204 });
+    }
+  }
+  if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/access_audit_logs") {
+    accessAuditRows.push(JSON.parse(options.body));
+    return new Response(null, { status: 201 });
   }
   if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/loa_requests") {
     const method = options.method || "GET";
@@ -189,8 +221,10 @@ globalThis.fetch = async (input, options = {}) => {
   if (url.hostname === "supabase.test" && url.pathname === "/auth/v1/logout") {
     return new Response(null, { status: 204 });
   }
-  if (url.hostname === "discord.test" && url.pathname === "/loa-webhook") {
-    webhookPayloads.push(JSON.parse(options.body));
+  if (url.hostname === "discord.test" && ["/loa-webhook", "/loa-reminder-webhook"].includes(url.pathname)) {
+    const payload = JSON.parse(options.body);
+    webhookPayloads.push(payload);
+    webhookRequests.push({ url: url.href, payload });
     return new Response(null, { status: 204 });
   }
   if (url.hostname === "discord.com" && url.pathname === "/api/users/@me") {
@@ -261,6 +295,7 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   const me = await profile.json();
   assert.equal(me.authenticated, true);
   assert.equal(me.username, "Roster User");
+  assert.equal(me.discordId, "discord-user-id");
   assert.equal(me.avatarUrl, "https://cdn.discordapp.com/avatars/discord-user-id/a_animated.gif?size=64");
   assert.equal(me.canManageRequests, false);
 
@@ -382,6 +417,34 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   });
   assert.equal(pendingCountResponse.status, 200);
   assert.deepEqual(await pendingCountResponse.json(), { count: 3 });
+  const unauthorizedRoleRename = await localFetch(`${baseUrl}/api/access-roles/role-1`, {
+    method: "PUT",
+    headers: {
+      Cookie: sessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ name: "Unauthorized Rename" }),
+  });
+  assert.equal(unauthorizedRoleRename.status, 403);
+  const roleRename = await localFetch(`${baseUrl}/api/access-roles/role-1`, {
+    method: "PUT",
+    headers: {
+      Cookie: managerSessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ name: "Updated Team" }),
+  });
+  assert.equal(roleRename.status, 200);
+  assert.deepEqual(await roleRename.json(), {
+    id: "role-1",
+    name: "Updated Team",
+    permissions: { manage_requests: true },
+  });
+  assert.equal(accessRoles[0].name, "Updated Team");
+  assert.ok(accessAuditRows.some((entry) => entry.action === "role.updated" && entry.target_id === "role-1"));
+
   const extensionApproval = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
     method: "PATCH",
     headers: {
@@ -524,8 +587,10 @@ test("daily LOA cron sends end reminders and restores staff status on expiry", a
   const refreshedRoster = await localFetch(`${baseUrl}/api/roster`);
   assert.equal(refreshedRoster.status, 200);
   assert.equal(rosterReads, readsBeforeCachedRequest + 1);
-  const endNotices = webhookPayloads.filter((payload) => (
-    payload.embeds[0].title === "LOA ENDS TOMORROW" || payload.embeds[0].title === "LOA ENDED"
-  ));
+  const endNotices = webhookPayloads.filter((payload) => payload.embeds[0].title === "LOA ENDED");
   assert.ok(endNotices.every((payload) => payload.allowed_mentions?.roles?.includes("123456789012345678")));
+  const reminderRequest = webhookRequests.find(({ payload }) => payload.embeds[0].title === "LOA ENDS TOMORROW");
+  assert.equal(new URL(reminderRequest.url).pathname, "/loa-reminder-webhook");
+  assert.equal(reminderRequest.payload.content, "<@&223456789012345678> This LOA ends tomorrow.");
+  assert.deepEqual(reminderRequest.payload.allowed_mentions, { roles: ["223456789012345678"] });
 });

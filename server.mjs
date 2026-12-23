@@ -54,6 +54,7 @@ const SUPER_ADMIN_DISCORD_ID = process.env.SUPER_ADMIN_DISCORD_ID || "1102116373
 const GOOGLE_SHEET_SYNC_URL = process.env.GOOGLE_SHEET_SYNC_URL || "";
 const GOOGLE_SHEET_SYNC_SECRET = process.env.GOOGLE_SHEET_SYNC_SECRET || "";
 const DISCORD_LOA_WEBHOOK_URL = process.env.DISCORD_LOA_WEBHOOK_URL || "";
+const DISCORD_LOA_REMINDER_WEBHOOK_URL = process.env.DISCORD_LOA_REMINDER_WEBHOOK_URL || "";
 const CRON_SECRET = process.env.CRON_SECRET || "";
 const configuredLoaRoleIds = (process.env.DISCORD_LOA_NOTIFY_ROLE_IDS || "")
   .split(",")
@@ -62,12 +63,25 @@ const configuredLoaRoleIds = (process.env.DISCORD_LOA_NOTIFY_ROLE_IDS || "")
 const validLoaRoleIds = configuredLoaRoleIds.filter((roleId) => /^\d{17,20}$/.test(roleId));
 const uniqueLoaRoleIds = [...new Set(validLoaRoleIds)];
 const DISCORD_LOA_NOTIFY_ROLE_IDS = uniqueLoaRoleIds.slice(0, 50);
+const configuredLoaReminderRoleIds = (process.env.DISCORD_LOA_REMINDER_ROLE_IDS || "")
+  .split(",")
+  .map((roleId) => roleId.trim())
+  .filter(Boolean);
+const validLoaReminderRoleIds = configuredLoaReminderRoleIds.filter((roleId) => /^\d{17,20}$/.test(roleId));
+const uniqueLoaReminderRoleIds = [...new Set(validLoaReminderRoleIds)];
+const DISCORD_LOA_REMINDER_ROLE_IDS = uniqueLoaReminderRoleIds.slice(0, 50);
 const DISCORD_BOT_TOKEN = process.env.DISCORD_BOT_TOKEN || "";
 if (configuredLoaRoleIds.length !== validLoaRoleIds.length) {
   console.warn("Invalid DISCORD_LOA_NOTIFY_ROLE_IDS entries were ignored; provide comma-separated Discord role IDs.");
 }
 if (uniqueLoaRoleIds.length > DISCORD_LOA_NOTIFY_ROLE_IDS.length) {
   console.warn("Only the first 50 DISCORD_LOA_NOTIFY_ROLE_IDS entries will be mentioned.");
+}
+if (configuredLoaReminderRoleIds.length !== validLoaReminderRoleIds.length) {
+  console.warn("Invalid DISCORD_LOA_REMINDER_ROLE_IDS entries were ignored; provide comma-separated Discord role IDs.");
+}
+if (uniqueLoaReminderRoleIds.length > DISCORD_LOA_REMINDER_ROLE_IDS.length) {
+  console.warn("Only the first 50 DISCORD_LOA_REMINDER_ROLE_IDS entries will be mentioned.");
 }
 const supabaseAuthEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 const supabaseDatabaseEnabled = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
@@ -1226,12 +1240,24 @@ export function buildLoaWebhookPayload(
 }
 
 async function sendLoaWebhook(request, event = "") {
-  if (!DISCORD_LOA_WEBHOOK_URL) return false;
+  const isReminder = event === "ending_tomorrow";
+  const webhookUrl = isReminder
+    ? DISCORD_LOA_REMINDER_WEBHOOK_URL || DISCORD_LOA_WEBHOOK_URL
+    : DISCORD_LOA_WEBHOOK_URL;
+  if (!webhookUrl) return false;
+  const reminderRoleIds = DISCORD_LOA_REMINDER_ROLE_IDS.length
+    ? DISCORD_LOA_REMINDER_ROLE_IDS
+    : DISCORD_LOA_NOTIFY_ROLE_IDS;
   try {
-    const response = await fetch(DISCORD_LOA_WEBHOOK_URL, {
+    const response = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildLoaWebhookPayload(request, event)),
+      body: JSON.stringify(buildLoaWebhookPayload(
+        request,
+        event,
+        getPublicBaseUrl(),
+        isReminder ? reminderRoleIds : DISCORD_LOA_NOTIFY_ROLE_IDS,
+      )),
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
@@ -2454,6 +2480,35 @@ async function handleApi(request, response, url) {
   }
 
   const roleMatch = url.pathname.match(/^\/api\/access-roles\/([a-zA-Z0-9_-]+)$/);
+  if (roleMatch && request.method === "PUT") {
+    const actor = await requireAccessManager(request);
+    const payload = await readJson(request);
+    const name = typeof payload.name === "string" ? payload.name.trim() : "";
+    if (!name || name.length > 100) {
+      throw Object.assign(new Error("Role name must be between 1 and 100 characters."), { status: 400 });
+    }
+    const roleBefore = (await loadRoles()).find((role) => role.id === roleMatch[1]);
+    if (!roleBefore) throw Object.assign(new Error("Access role not found."), { status: 404 });
+    const rows = await supabaseRoleRequest("POST", { on_conflict: "id" }, {
+      id: roleBefore.id,
+      name,
+      permissions: roleBefore.permissions,
+    });
+    const savedRole = rows[0]
+      ? { id: rows[0].id, name: rows[0].name, permissions: rows[0].permissions || {} }
+      : { ...roleBefore, name };
+    await writeAccessAudit(actor, {
+      action: "role.updated",
+      targetType: "role",
+      targetId: roleBefore.id,
+      targetName: name,
+      beforeState: roleBefore,
+      afterState: savedRole,
+    });
+    sendJson(response, 200, savedRole);
+    return true;
+  }
+
   if (roleMatch && request.method === "DELETE") {
     const actor = await requireAccessManager(request);
     const roleBefore = (await loadRoles()).find((role) => role.id === roleMatch[1]) || null;
@@ -2617,6 +2672,7 @@ async function handleApi(request, response, url) {
         || user?.user_metadata?.name
         || user?.email
         || "",
+      discordId: user ? discordUserId(user) : "",
       avatarUrl: user ? discordAvatarUrl(user) : "",
       discordEnabled: supabaseAuthEnabled && Boolean(SESSION_SIGNING_KEY),
       roleCheckEnabled: Boolean(DISCORD_GUILD_ID && DISCORD_ADMIN_ROLE_ID),

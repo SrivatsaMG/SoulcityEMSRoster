@@ -13,9 +13,9 @@
     <link rel="icon" type="image/png" href="/assets/saems-seal.png">
     <link rel="apple-touch-icon" href="/assets/saems-seal.png">
     <title>Soulcity EMS RP — Responder Roster</title>
-    <link rel="stylesheet" href="/styles.css?v=13">
+    <link rel="stylesheet" href="/styles.css?v=14">
     <script src="/auth-cleanup.js" defer></script>
-    <script src="/nav-profile.js?v=1" defer></script>
+    <script src="/nav-profile.js?v=2" defer></script>
     <script src="/app.js?v=19" defer></script>
   </head>
   <body>
@@ -34,11 +34,11 @@
         </nav>
         <div class="topbar-actions">
           <span class="system-status" id="system-status"><i></i><span>Roster online</span></span>
-          <span class="account-chip" id="account-profile" hidden>
+          <div class="account-chip" id="account-profile" hidden>
             <img class="discord-avatar" data-profile-avatar alt="" hidden>
             <span class="discord-avatar-fallback" data-profile-fallback aria-hidden="true"></span>
             <span class="account-name" id="account-name" data-profile-name></span>
-          </span>
+          </div>
           <button class="button button-outline login-button" id="login-button" type="button" disabled>Checking sign-in…</button>
           <button class="button button-outline logout-button" id="logout-button" type="button" hidden>Sign out</button>
           <a class="button button-outline" id="loa-button" href="/loa">Apply for LOA</a>
