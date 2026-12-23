@@ -479,6 +479,8 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   assert.ok(webhookPayloads.some((payload) => payload.embeds[0].title === "LOA EXTENSION APPROVED"));
 
   rosterMember.status = "Reserve";
+  firstResignationRow.roster_member_id = null;
+  firstResignationRow.roster_status_before_loa = null;
   const resignationApproval = await localFetch(`${baseUrl}/api/loa/${firstResignationRow.id}`, {
     method: "PATCH",
     headers: {

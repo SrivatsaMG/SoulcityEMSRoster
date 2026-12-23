@@ -2173,10 +2173,15 @@ async function handleApi(request, response, url) {
         status: `eq.${current.status}`,
       }, { status: "reinitiated" });
       if (!rows[0]) throw Object.assign(new Error("This resignation has already been updated."), { status: 409 });
-      if (current.status === "approved" && current.roster_member_id) {
-        await updateRosterMember(current.roster_member_id, {
-          status: current.roster_status_before_loa || "Active",
-        });
+      if (current.status === "approved") {
+        const roster = await loadRoster();
+        const rosterMember = roster.find((member) => member.id === current.roster_member_id)
+          || roster.find((member) => member.discordId === current.discord_id);
+        if (rosterMember) {
+          await updateRosterMember(rosterMember.id, {
+            status: current.roster_status_before_loa || "Active",
+          });
+        }
       }
       sendJson(response, 200, rows[0]);
       return true;
@@ -2370,9 +2375,15 @@ async function handleApi(request, response, url) {
     if (current.status !== "pending") {
       throw Object.assign(new Error("This request has already been reviewed."), { status: 409 });
     }
-    if (payload.status === "approved" && ["loa", "resignation"].includes(current.request_type) && current.roster_member_id) {
-      const member = (await loadRoster()).find((entry) => entry.id === current.roster_member_id);
-      previousRosterStatus = member?.status || null;
+    let resolvedRosterMemberId = current.roster_member_id || null;
+    if (payload.status === "approved" && ["loa", "resignation"].includes(current.request_type)) {
+      const roster = await loadRoster();
+      const member = roster.find((entry) => entry.id === current.roster_member_id)
+        || roster.find((entry) => entry.discordId === current.discord_id);
+      if (member) {
+        resolvedRosterMemberId = member.id;
+        previousRosterStatus = member.status || null;
+      }
     }
     const rows = await supabaseLoaRequest("PATCH", {
       id: `eq.${loaMatch[1]}`,
@@ -2383,13 +2394,14 @@ async function handleApi(request, response, url) {
       reviewer_name: reviewerName,
       decision_note: typeof payload.note === "string" ? payload.note.trim().slice(0, 500) : "",
       decided_at: new Date().toISOString(),
+      ...(resolvedRosterMemberId ? { roster_member_id: resolvedRosterMemberId } : {}),
       ...(previousRosterStatus ? { roster_status_before_loa: previousRosterStatus } : {}),
     });
     if (!rows[0]) throw Object.assign(new Error("This request has already been reviewed."), { status: 409 });
     await sendLoaWebhook(rows[0], payload.status);
     await sendLoaDecisionDm(rows[0]);
-    if (payload.status === "approved" && rows[0].roster_member_id) {
-      await updateRosterMember(rows[0].roster_member_id, {
+    if (payload.status === "approved" && resolvedRosterMemberId) {
+      await updateRosterMember(resolvedRosterMemberId, {
         status: rows[0].request_type === "resignation" ? "Inactive" : "LOA",
       });
     }
