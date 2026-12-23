@@ -9,7 +9,7 @@ update public.loa_requests set end_date = null where request_type = 'resignation
 alter table public.loa_requests drop constraint if exists loa_requests_status_check;
 alter table public.loa_requests
   add constraint loa_requests_status_check
-  check (status in ('pending', 'approved', 'rejected', 'ended'));
+  check (status in ('pending', 'approved', 'rejected', 'ended', 'reinitiated'));
 alter table public.loa_requests drop constraint if exists loa_requests_check;
 alter table public.loa_requests drop constraint if exists loa_requests_date_range_check;
 alter table public.loa_requests

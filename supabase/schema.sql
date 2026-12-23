@@ -84,7 +84,7 @@ create table if not exists public.loa_requests (
   reason text not null,
   start_date date not null,
   end_date date,
-  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'ended')),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'ended', 'reinitiated')),
   reviewer_discord_id text,
   reviewer_name text,
   roster_status_before_loa text,
@@ -134,7 +134,7 @@ update public.loa_requests set end_date = null where request_type = 'resignation
 alter table public.loa_requests drop constraint if exists loa_requests_status_check;
 alter table public.loa_requests
   add constraint loa_requests_status_check
-  check (status in ('pending', 'approved', 'rejected', 'ended'));
+  check (status in ('pending', 'approved', 'rejected', 'ended', 'reinitiated'));
 alter table public.loa_requests drop constraint if exists loa_requests_check;
 alter table public.loa_requests drop constraint if exists loa_requests_date_range_check;
 alter table public.loa_requests

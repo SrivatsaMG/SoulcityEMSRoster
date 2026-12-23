@@ -1943,6 +1943,25 @@ async function handleApi(request, response, url) {
       if (typeof payload.reason !== "string" || payload.reason.trim().length < 5) {
         throw Object.assign(new Error("A reason of at least 5 characters is required."), { status: 400 });
       }
+      if (requestType === "loa") {
+        const activeRequests = await supabaseLoaRequest("GET", {
+          discord_id: `eq.${discordId}`,
+          request_type: "eq.loa",
+          status: "in.(pending,approved)",
+        });
+        if (activeRequests.length) {
+          throw Object.assign(new Error("You already have a pending or active LOA request."), { status: 409 });
+        }
+      } else {
+        const priorResignations = await supabaseLoaRequest("GET", {
+          discord_id: `eq.${discordId}`,
+          request_type: "eq.resignation",
+          order: "created_at.desc",
+        });
+        if (priorResignations[0] && priorResignations[0].status !== "reinitiated") {
+          throw Object.assign(new Error("A resignation has already been submitted. Ask the team to reinitiate it before submitting another."), { status: 409 });
+        }
+      }
       const requestRow = {
         discord_id: discordId,
         applicant_name: applicantName,
@@ -2017,6 +2036,29 @@ async function handleApi(request, response, url) {
     const actorDiscordId = discordUserId(user);
     if (!actorDiscordId) throw Object.assign(new Error("Your Discord identity could not be verified."), { status: 401 });
     const payload = await readJson(request);
+
+    if (payload.action === "reinitiate_resignation") {
+      const isRequestManager = isSuperAdmin(user)
+        || await hasAdminRole(user, getDiscordProviderToken(request))
+        || await hasPermission(user, "manage_requests", getDiscordProviderToken(request));
+      if (!isRequestManager) {
+        throw Object.assign(new Error("Only request managers can reinitiate a resignation."), { status: 403 });
+      }
+      const currentRows = await supabaseLoaRequest("GET", { id: `eq.${loaMatch[1]}` });
+      const current = currentRows[0];
+      if (!current) throw Object.assign(new Error("Resignation request not found."), { status: 404 });
+      if (current.request_type !== "resignation" || !["pending", "approved", "rejected"].includes(current.status)) {
+        throw Object.assign(new Error("This resignation cannot be reinitiated."), { status: 409 });
+      }
+      const rows = await supabaseLoaRequest("PATCH", {
+        id: `eq.${loaMatch[1]}`,
+        request_type: "eq.resignation",
+        status: `eq.${current.status}`,
+      }, { status: "reinitiated" });
+      if (!rows[0]) throw Object.assign(new Error("This resignation has already been updated."), { status: 409 });
+      sendJson(response, 200, rows[0]);
+      return true;
+    }
 
     if (payload.action === "end") {
       const currentRows = await supabaseLoaRequest("GET", { id: `eq.${loaMatch[1]}` });

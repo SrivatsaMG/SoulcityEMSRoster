@@ -36,8 +36,25 @@ function followingDate(value) {
 async function loadHistory() {
   const result = await api("/api/loa");
   const profile = result.profile || {};
+  const requests = result.requests || [];
+  const hasOpenLoa = requests.some((request) => (
+    request.request_type === "loa" && ["pending", "approved"].includes(request.status)
+  ));
+  const latestResignation = requests.find((request) => request.request_type === "resignation");
+  setRequestFormAvailability(
+    document.querySelector("#loa-form"),
+    document.querySelector("#loa-lock-message"),
+    !hasOpenLoa,
+    "You already have a pending or active LOA request. You can apply again after it has been rejected or ended.",
+  );
+  setRequestFormAvailability(
+    document.querySelector("#resignation-form"),
+    document.querySelector("#resignation-lock-message"),
+    !latestResignation || latestResignation.status === "reinitiated",
+    "A resignation has already been submitted. Ask the team to reinitiate it before submitting another.",
+  );
   document.querySelector("#loa-profile").innerHTML = `Signed in as <strong>${escapeHtml(profile.name || "Discord member")}</strong> · ${escapeHtml(profile.rank || "Role unavailable")}${profile.department ? ` · ${escapeHtml(profile.department)}` : ""}`;
-  document.querySelector("#loa-history").innerHTML = result.requests.map((request) => `
+  document.querySelector("#loa-history").innerHTML = requests.map((request) => `
     <article class="loa-request-card">
       <strong>${escapeHtml((request.request_type === "resignation" ? "RESIGNATION · " : "LOA · ") + request.status.toUpperCase())}</strong>
       <span>${escapeHtml(request.applicant_name)} · ${escapeHtml(request.applicant_rank || "Role unavailable")}</span>
@@ -65,6 +82,14 @@ async function loadHistory() {
         : ""}
     </article>
   `).join("") || "<p>No LOA requests submitted.</p>";
+}
+
+function setRequestFormAvailability(form, messageElement, allowed, message) {
+  form.querySelectorAll("input, textarea, button").forEach((control) => {
+    control.disabled = !allowed;
+  });
+  messageElement.textContent = allowed ? "" : message;
+  messageElement.hidden = allowed;
 }
 
 function escapeHtml(value) {
@@ -117,9 +142,16 @@ document.querySelector("#loa-history").addEventListener("click", async (event) =
 
 document.querySelector("#loa-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const form = event.currentTarget;
+  if (form.dataset.submitting === "true") return;
+  form.dataset.submitting = "true";
+  const submitButton = form.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
   const startDate = document.querySelector("#loa-start").value;
   const endDate = document.querySelector("#loa-end").value;
   if (endDate < startDate) {
+    delete form.dataset.submitting;
+    submitButton.disabled = false;
     toast("End date cannot be before start date.", true);
     return;
   }
@@ -137,12 +169,20 @@ document.querySelector("#loa-form").addEventListener("submit", async (event) => 
     document.querySelector("#loa-form").reset();
     await loadHistory();
   } catch (error) {
+    submitButton.disabled = false;
     toast(error.message, true);
+  } finally {
+    delete form.dataset.submitting;
   }
 });
 
 document.querySelector("#resignation-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const form = event.currentTarget;
+  if (form.dataset.submitting === "true") return;
+  form.dataset.submitting = "true";
+  const submitButton = form.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
   try {
     await api("/api/loa", {
       method: "POST",
@@ -156,7 +196,10 @@ document.querySelector("#resignation-form").addEventListener("submit", async (ev
     document.querySelector("#resignation-form").reset();
     await loadHistory();
   } catch (error) {
+    submitButton.disabled = false;
     toast(error.message, true);
+  } finally {
+    delete form.dataset.submitting;
   }
 });
 

@@ -123,11 +123,26 @@ globalThis.fetch = async (input, options = {}) => {
       if (key === "select" || key === "order") return true;
       if (value === "is.null") return row[key] === null || row[key] === undefined;
       if (value.startsWith("eq.")) return String(row[key]) === value.slice(3);
+      if (value.startsWith("in.(")) return value.slice(4, -1).split(",").includes(String(row[key]));
       if (value.startsWith("lte.")) return String(row[key]) <= value.slice(4);
       return true;
     });
     const matched = loaRequests.filter(matchesFilters);
-    if (method === "GET") return new Response(JSON.stringify(matched), { status: 200 });
+    if (method === "GET") {
+      if (url.searchParams.get("order") === "created_at.desc") {
+        matched.sort((left, right) => right.created_at.localeCompare(left.created_at));
+      }
+      return new Response(JSON.stringify(matched), { status: 200 });
+    }
+    if (method === "POST") {
+      const row = {
+        ...JSON.parse(options.body),
+        id: `00000000-0000-0000-0000-${String(loaRequests.length + 1).padStart(12, "0")}`,
+        created_at: new Date(Date.now() + loaRequests.length).toISOString(),
+      };
+      loaRequests.push(row);
+      return new Response(JSON.stringify([row]), { status: 201 });
+    }
     if (method === "PATCH") {
       const patch = JSON.parse(options.body);
       for (const row of matched) Object.assign(row, patch);
@@ -137,6 +152,9 @@ globalThis.fetch = async (input, options = {}) => {
   if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/roster_members" && options.method === "PATCH") {
     Object.assign(rosterMember, JSON.parse(options.body));
     return new Response(JSON.stringify([rosterMember]), { status: 200 });
+  }
+  if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/roster_members") {
+    return new Response(JSON.stringify([]), { status: 200 });
   }
   if (url.hostname === "supabase.test" && url.pathname === "/auth/v1/logout") {
     return new Response(null, { status: 204 });
@@ -232,6 +250,54 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   });
   assert.equal(otherRequest.status, 403);
 
+  const submitApplication = (body) => localFetch(`${baseUrl}/api/loa`, {
+    method: "POST",
+    headers: {
+      Cookie: sessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  const duplicateActiveLoa = await submitApplication({
+    requestType: "loa",
+    startDate: dateOffset(1),
+    endDate: dateOffset(7),
+    reason: "Another personal leave",
+  });
+  assert.equal(duplicateActiveLoa.status, 409);
+  loaRequests[0].status = "pending";
+  const duplicatePendingLoa = await submitApplication({
+    requestType: "loa",
+    startDate: dateOffset(1),
+    endDate: dateOffset(7),
+    reason: "Another personal leave",
+  });
+  assert.equal(duplicatePendingLoa.status, 409);
+  loaRequests[0].status = "approved";
+
+  const resignationPayload = {
+    requestType: "resignation",
+    startDate: dateOffset(2),
+    reason: "Resigning from EMS",
+  };
+  const firstResignation = await submitApplication(resignationPayload);
+  assert.equal(firstResignation.status, 201);
+  const firstResignationRow = await firstResignation.json();
+  assert.equal(firstResignationRow.status, "pending");
+  const duplicateResignation = await submitApplication(resignationPayload);
+  assert.equal(duplicateResignation.status, 409);
+  const unauthorizedReinitiation = await localFetch(`${baseUrl}/api/loa/${firstResignationRow.id}`, {
+    method: "PATCH",
+    headers: {
+      Cookie: sessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "reinitiate_resignation" }),
+  });
+  assert.equal(unauthorizedReinitiation.status, 403);
+
   const initialEndDate = loaRequests[0].end_date;
   const newEndDate = dateOffset(14);
   const extensionRequest = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
@@ -248,7 +314,7 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   assert.equal(loaRequests[0].end_date, initialEndDate);
   assert.equal(loaRequests[0].extension_status, "pending");
   assert.equal(loaRequests[0].extension_requested_end_date, newEndDate);
-  assert.equal(loaRequests.length, 4);
+  assert.equal(loaRequests.length, 5);
   const duplicateExtension = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
     method: "PATCH",
     headers: {
@@ -285,7 +351,7 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
     headers: { Cookie: managerSessionCookie },
   });
   assert.equal(pendingCountResponse.status, 200);
-  assert.deepEqual(await pendingCountResponse.json(), { count: 2 });
+  assert.deepEqual(await pendingCountResponse.json(), { count: 3 });
   const extensionApproval = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
     method: "PATCH",
     headers: {
@@ -300,6 +366,23 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   assert.equal(loaRequests[0].extension_status, "approved");
   assert.equal(loaRequests[0].extension_reviewer_discord_id, "manager-discord-id");
   assert.ok(webhookPayloads.some((payload) => payload.embeds[0].title === "LOA EXTENSION APPROVED"));
+
+  const reinitiation = await localFetch(`${baseUrl}/api/loa/${firstResignationRow.id}`, {
+    method: "PATCH",
+    headers: {
+      Cookie: managerSessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "reinitiate_resignation" }),
+  });
+  assert.equal(reinitiation.status, 200);
+  assert.equal((await reinitiation.json()).status, "reinitiated");
+  const secondResignation = await submitApplication(resignationPayload);
+  assert.equal(secondResignation.status, 201);
+  assert.equal((await secondResignation.json()).status, "pending");
+  const duplicateSecondResignation = await submitApplication(resignationPayload);
+  assert.equal(duplicateSecondResignation.status, 409);
 
   const csrfRejected = await localFetch(`${baseUrl}/api/auth/logout`, {
     method: "POST",

@@ -8,10 +8,10 @@
     <link rel="icon" type="image/png" href="/assets/saems-seal.png">
     <link rel="apple-touch-icon" href="/assets/saems-seal.png">
     <title>LOA and Resignation - Soulcity EMS</title>
-    <link rel="stylesheet" href="/styles.css?v=12">
+    <link rel="stylesheet" href="/styles.css?v=15">
     <script src="/auth-cleanup.js" defer></script>
     <script src="/nav-profile.js?v=1" defer></script>
-    <script src="/loa.js?v=9" defer></script>
+    <script src="/loa.js?v=10" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -41,12 +41,14 @@
             <button class="button button-outline" id="resignation-tab" type="button" role="tab" aria-selected="false">Submit resignation</button>
           </div>
           <form class="loa-form" id="loa-form">
+            <p class="form-lock-note" id="loa-lock-message" role="status" hidden></p>
             <label>From date<input id="loa-start" type="date" required></label>
             <label>End date<input id="loa-end" type="date" required></label>
             <label class="loa-reason">Reason<textarea id="loa-reason" maxlength="500" required></textarea></label>
             <button class="button button-primary" type="submit">Submit LOA request</button>
           </form>
           <form class="loa-form" id="resignation-form" hidden>
+            <p class="form-lock-note" id="resignation-lock-message" role="status" hidden></p>
             <label>From date<input id="resignation-date" type="date" required></label>
             <label class="loa-reason">Reason<textarea id="resignation-reason" maxlength="500" required></textarea></label>
             <button class="button button-primary" type="submit">Submit resignation</button>
