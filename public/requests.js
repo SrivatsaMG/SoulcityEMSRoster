@@ -77,7 +77,11 @@ function renderRequests(requests) {
         ? `<div class="request-extension-pending"><strong>Extension approval pending</strong><span>Requested by ${escapeHtml(request.extension_requested_by_name || "LOA applicant")} on ${escapeHtml(new Date(request.extension_requested_at).toLocaleString())}</span><span>Current end date: ${escapeHtml(request.end_date)} · Requested end date: ${escapeHtml(request.extension_requested_end_date)}</span><p>Extension reason: ${escapeHtml(request.extension_reason || "Not provided")}</p><label class="request-note-label">Decision note (optional)<textarea maxlength="500" data-extension-note-for="${escapeHtml(request.id)}"></textarea></label><div class="request-review-actions"><button class="button button-outline" type="button" data-extension-decision="rejected" data-request-id="${escapeHtml(request.id)}">Reject extension</button><button class="button button-primary" type="button" data-extension-decision="approved" data-request-id="${escapeHtml(request.id)}">Approve extension</button></div></div>`
         : ""}
       ${!isResignation && request.status === "approved" && !extensionPending
-        ? `<label class="request-note-label">Request end-date extension to <input type="date" data-extension-date-for="${escapeHtml(request.id)}" value="" min="${escapeHtml(followingDate(request.end_date))}" required></label><div class="request-review-actions"><button class="button button-outline" type="button" data-request-extension="${escapeHtml(request.id)}">Request extension</button></div>`
+        ? `<section class="request-extension-box">
+            <div class="request-extension-heading"><span>REQUEST ON BEHALF OF APPLICANT</span><small>Current end date: ${escapeHtml(request.end_date)}</small></div>
+            <label class="request-note-label">New end date<input type="date" data-extension-date-for="${escapeHtml(request.id)}" value="" min="${escapeHtml(followingDate(request.end_date))}" required></label>
+            <div class="request-review-actions"><button class="button button-outline" type="button" data-request-extension="${escapeHtml(request.id)}">Submit extension</button></div>
+          </section>`
         : ""}
       ${!extensionPending && request.extension_status === "rejected"
         ? `<p class="request-decision-note">Extension to ${escapeHtml(request.extension_requested_end_date)} rejected by ${escapeHtml(request.extension_reviewer_name || "the team")}.${request.extension_decision_note ? ` ${escapeHtml(request.extension_decision_note)}` : ""}</p>`
@@ -85,7 +89,7 @@ function renderRequests(requests) {
       ${!extensionPending && request.extension_status === "approved"
         ? `<p class="request-decision-note">Extension approved by ${escapeHtml(request.extension_reviewer_name || "the team")} through ${escapeHtml(request.end_date)}.</p>`
         : ""}
-      ${isResignation && isLatestResignation
+      ${isResignation && isLatestResignation && request.status === "approved"
         ? `<div class="request-review-actions"><button class="button button-outline" type="button" data-reinitiate-resignation data-request-id="${escapeHtml(request.id)}">Reinitiate resignation</button></div>`
         : ""}
       ${isResignation && isLatestResignation && request.status === "reinitiated"

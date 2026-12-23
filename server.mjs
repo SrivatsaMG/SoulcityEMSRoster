@@ -2367,10 +2367,13 @@ async function handleApi(request, response, url) {
       if (current.request_type !== "resignation") {
         throw Object.assign(new Error("This resignation cannot be reinitiated."), { status: 409 });
       }
+      if (current.status !== "approved") {
+        throw Object.assign(new Error("Only approved resignations can be reinitiated."), { status: 409 });
+      }
       const rows = await supabaseLoaRequest("PATCH", {
         id: `eq.${loaMatch[1]}`,
         request_type: "eq.resignation",
-        status: `eq.${current.status}`,
+        status: "eq.approved",
       }, { status: "reinitiated" });
       if (!rows[0]) throw Object.assign(new Error("This resignation has already been updated."), { status: 409 });
       if (current.status === "approved") {

@@ -288,6 +288,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .loa-request-card { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #0b1120; }
 .loa-request-card p, .loa-request-card small { margin: 0; color: var(--muted); }
 .loa-request-card .extension-status-note { color: var(--amber); }
+.loa-extension-box { display: grid; gap: 14px; margin-top: 10px; padding: 16px; border: 1px solid rgba(117,153,222,.24); border-radius: 10px; background: linear-gradient(135deg, rgba(117,153,222,.09), rgba(7,12,26,.72)); box-shadow: 0 10px 24px rgba(0,0,0,.12); }
+.loa-extension-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.loa-extension-heading div { display: grid; gap: 3px; }
+.loa-extension-heading span { color: var(--brand-blue); font: 600 9px var(--mono); letter-spacing: .12em; }
+.loa-extension-heading strong { font-size: 15px; }
+.loa-extension-heading small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.loa-extension-grid { display: grid; grid-template-columns: minmax(180px, 220px) 1fr; gap: 12px; align-items: end; }
+.loa-extension-grid label { display: grid; gap: 7px; color: var(--muted); font-size: 11px; }
+.loa-extension-grid input, .loa-extension-grid textarea { width: 100%; min-height: 42px; border: 1px solid rgba(117,153,222,.28); border-radius: 8px; background: rgba(7,12,26,.78); color: var(--ink); padding: 9px 12px; }
+.loa-extension-grid textarea { min-height: 72px; resize: vertical; }
+.loa-extension-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.loa-extension-ended { margin-top: 8px; }
 .request-review-list { display: grid; gap: 12px; margin-top: 20px; }
 .request-review-card { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: rgba(16,24,45,.88); }
 .request-review-heading { display: flex; justify-content: space-between; gap: 12px; }
@@ -303,6 +315,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .request-extension-pending { display: grid; gap: 9px; padding: 12px; border: 1px solid rgba(230,188,105,.24); border-radius: 8px; background: rgba(230,188,105,.05); }
 .request-extension-pending > span { color: var(--muted); font-size: 11px; }
 .request-extension-pending > strong { color: var(--amber); font-size: 12px; }
+.request-extension-box { display: grid; gap: 12px; margin-top: 2px; padding: 14px; border: 1px solid rgba(117,153,222,.24); border-radius: 10px; background: linear-gradient(135deg, rgba(117,153,222,.08), rgba(7,12,26,.72)); }
+.request-extension-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.request-extension-heading span { color: var(--brand-blue); font: 600 9px var(--mono); letter-spacing: .12em; }
+.request-extension-heading small { color: var(--muted); font-size: 11px; }
 .request-empty { padding: 20px; }
 .filter-panel { padding: 13px; border: 1px solid var(--line); border-radius: 6px 6px 0 0; background: #10182b; }
 .search-box { display: flex; height: 39px; align-items: center; gap: 10px; padding: 0 11px; border: 1px solid rgba(151, 174, 231, .16); border-radius: 4px; background: #0b1120; }
@@ -428,6 +444,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 @media (max-width: 640px) {
   .page-shell { width: calc(100% - 32px); }
+  .loa-extension-heading { align-items: flex-start; flex-direction: column; }
+  .loa-extension-grid { grid-template-columns: 1fr; }
+  .loa-extension-actions { justify-content: stretch; }
+  .loa-extension-actions .button { flex: 1; }
+  .request-extension-heading { flex-direction: column; }
   .radio-guide-page { margin-top: 14px; padding: 6px; }
   .radio-guide-grid { grid-template-columns: 1fr; gap: 8px; }
   .radio-color-codes, .radio-status-codes { grid-column: auto; }

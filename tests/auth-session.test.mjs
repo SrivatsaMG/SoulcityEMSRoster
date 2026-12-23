@@ -536,10 +536,7 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
     },
     body: JSON.stringify({ action: "reinitiate_resignation" }),
   });
-  assert.equal(alreadyReinitiated.status, 200);
-  const alreadyReinitiatedRow = await alreadyReinitiated.json();
-  assert.equal(alreadyReinitiatedRow.status, "reinitiated");
-  assert.equal(alreadyReinitiatedRow.webhookSent, null);
+  assert.equal(alreadyReinitiated.status, 409);
   const secondResignation = await submitApplication(resignationPayload);
   assert.equal(secondResignation.status, 201);
   const secondResignationRow = await secondResignation.json();
@@ -555,8 +552,7 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
     },
     body: JSON.stringify({ action: "reinitiate_resignation" }),
   });
-  assert.equal(nextReinitiation.status, 200);
-  assert.equal((await nextReinitiation.json()).status, "reinitiated");
+  assert.equal(nextReinitiation.status, 409);
 
   const csrfRejected = await localFetch(`${baseUrl}/api/auth/logout`, {
     method: "POST",

@@ -78,11 +78,21 @@ async function loadHistory() {
         : ""}
       ${request.request_type === "loa" && request.status === "approved" && request.discord_id === profile.discordId
         ? `${request.extension_status !== "pending"
-          ? `<label>Request extension to <input type="date" data-extension-date-for="${escapeHtml(request.id)}" min="${escapeHtml(followingDate(request.end_date))}" required></label>
-            <label class="loa-reason">Reason for extension<textarea data-extension-reason-for="${escapeHtml(request.id)}" maxlength="500" minlength="5" required></textarea></label>
-            <button class="button button-outline" type="button" data-request-extension="${escapeHtml(request.id)}">Request extension</button>`
-          : ""}
-          <button class="button button-outline" type="button" data-end-loa="${escapeHtml(request.id)}">End my LOA</button>`
+          ? `<section class="loa-extension-box">
+              <div class="loa-extension-heading">
+                <div><span>LOA EXTENSION</span><strong>Need more time?</strong></div>
+                <small>Current end date: ${escapeHtml(request.end_date)}</small>
+              </div>
+              <div class="loa-extension-grid">
+                <label>New end date<input type="date" data-extension-date-for="${escapeHtml(request.id)}" min="${escapeHtml(followingDate(request.end_date))}" required></label>
+                <label class="loa-reason">Reason for extension<textarea data-extension-reason-for="${escapeHtml(request.id)}" maxlength="500" minlength="5" placeholder="Briefly explain why you need an extension." required></textarea></label>
+              </div>
+              <div class="loa-extension-actions">
+                <button class="button button-outline" type="button" data-end-loa="${escapeHtml(request.id)}">End my LOA</button>
+                <button class="button button-primary" type="button" data-request-extension="${escapeHtml(request.id)}">Submit extension</button>
+              </div>
+            </section>`
+          : `<div class="loa-extension-actions loa-extension-ended"><button class="button button-outline" type="button" data-end-loa="${escapeHtml(request.id)}">End my LOA</button></div>`}`
         : ""}
     </article>
   `).join("") || "<p>No LOA requests submitted.</p>";

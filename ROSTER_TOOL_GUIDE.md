@@ -187,7 +187,7 @@ A user with **Manage requests** can open **LOA/RESIGN Applications** to:
 - Review pending LOA extensions.
 - Approve or reject an LOA extension.
 - Submit an LOA extension on behalf of an approved applicant.
-- Reinitiate a resignation so the applicant can submit a new one.
+- Reinitiate an accepted/approved resignation so the applicant can submit a new one.
 
 Approving or reinitiating a resignation restores the member's prior roster state as applicable. The request manager can also end or manage the applicant's approved LOA through the request review page.
 
