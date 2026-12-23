@@ -64,6 +64,51 @@ export function memberHasAdminRole(member, roleId) {
   return Boolean(roleId && Array.isArray(member?.roles) && member.roles.includes(roleId));
 }
 
+export function buildRosterRepairOrder(roster, departments, departmentRanks) {
+  const configuredDepartments = Array.isArray(departments)
+    ? [...new Set(departments.filter((department) => typeof department === "string" && department))]
+    : [];
+  const unconfiguredDepartments = [...new Set(
+    roster.map((member) => member.department).filter((department) => typeof department === "string" && department),
+  )]
+    .filter((department) => !configuredDepartments.includes(department))
+    .sort((a, b) => a.localeCompare(b));
+  const departmentOrder = new Map(
+    [...configuredDepartments, ...unconfiguredDepartments].map((department, index) => [department, index]),
+  );
+  const rankPosition = (member) => {
+    const configuredRanks = departmentRanks?.[member.department];
+    const configuredPosition = Array.isArray(configuredRanks) ? configuredRanks.indexOf(member.rank) : -1;
+    if (configuredPosition >= 0) return configuredPosition + 1;
+    const savedPosition = Number(member.rankOrder);
+    return Number.isFinite(savedPosition) && savedPosition > 0 ? savedPosition : 99;
+  };
+  const departmentPosition = (member) => departmentOrder.get(member.department) ?? Number.MAX_SAFE_INTEGER;
+  const compareMembers = (a, b) => departmentPosition(a) - departmentPosition(b)
+    || rankPosition(a) - rankPosition(b)
+    || String(a.name || "").localeCompare(String(b.name || ""))
+    || String(a.id || "").localeCompare(String(b.id || ""));
+  const orderedMembers = [...roster].sort(compareMembers);
+  const rankPositions = new Map();
+  for (const member of roster) {
+    if (!member.rank) continue;
+    const position = [departmentPosition(member), rankPosition(member)];
+    const current = rankPositions.get(member.rank);
+    if (!current || position[0] < current[0] || (position[0] === current[0] && position[1] < current[1])) {
+      rankPositions.set(member.rank, position);
+    }
+  }
+  const rankGroupOrder = [...rankPositions.keys()].sort((a, b) => {
+    const aPosition = rankPositions.get(a);
+    const bPosition = rankPositions.get(b);
+    return aPosition[0] - bPosition[0] || aPosition[1] - bPosition[1] || a.localeCompare(b);
+  });
+  return {
+    rowOrder: orderedMembers.map((member) => member.id),
+    rankGroupOrder,
+  };
+}
+
 export function validateMember(input, { partial = false } = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new Error("Member data must be an object.");
@@ -1963,14 +2008,9 @@ async function handleApi(request, response, url) {
     let rankGroupOrder = Array.isArray(layout.rankGroupOrder) ? [...new Set(layout.rankGroupOrder)] : [];
     if (layout.repair === true) {
       const roster = await loadRoster();
-      const memberIds = roster.map((member) => member.id);
-      const rankNames = [...new Set(roster.map((member) => member.rank).filter(Boolean))].sort((a, b) => {
-        const aMember = roster.find((member) => member.rank === a);
-        const bMember = roster.find((member) => member.rank === b);
-        return (aMember?.rankOrder || 99) - (bMember?.rankOrder || 99) || a.localeCompare(b);
-      });
-      rowOrder = [...new Set([...rowOrder.filter((id) => memberIds.includes(id)), ...memberIds])];
-      rankGroupOrder = [...new Set([...rankGroupOrder.filter((rank) => rankNames.includes(rank)), ...rankNames])];
+      const departments = await loadSitePreference("roster_departments", ["EMS", "Medical Command"]);
+      const departmentRanks = await loadSitePreference("roster_department_ranks", {});
+      ({ rowOrder, rankGroupOrder } = buildRosterRepairOrder(roster, departments, departmentRanks));
     }
     await saveRosterLayout({
       columnOrder: [...new Set(layout.columnOrder)],
@@ -1978,7 +2018,7 @@ async function handleApi(request, response, url) {
       rowOrder,
       rankGroupOrder,
     });
-    sendJson(response, 200, { ok: true });
+    sendJson(response, 200, { ok: true, rowOrder, rankGroupOrder });
     return true;
   }
 

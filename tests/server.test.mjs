@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildRosterRepairOrder,
   buildLoaWebhookPayload,
   createAppServer,
   discordUserId,
@@ -45,6 +46,25 @@ test("preserves department-specific ordering for standard and custom ranks", () 
   const custom = validateMember({ ...validMember, rank: "Captain", rankOrder: 99 });
   assert.equal(custom.rank, "Captain");
   assert.equal(custom.rankOrder, 99);
+});
+
+test("repairs roster layout using each department's configured rank structure", () => {
+  const roster = [
+    { id: "emt", name: "EMT", department: "EMS", rank: "EMT", rankOrder: 1 },
+    { id: "consultant", name: "Consultant", department: "Medical Command", rank: "Consultant", rankOrder: 1 },
+    { id: "director", name: "Director", department: "EMS", rank: "Director", rankOrder: 99 },
+    { id: "chief-medical-officer", name: "Chief Medical Officer", department: "Medical Command", rank: "Chief Medical Officer", rankOrder: 99 },
+  ];
+  assert.deepEqual(
+    buildRosterRepairOrder(roster, ["EMS", "Medical Command"], {
+      EMS: ["Director", "Lieutenant", "EMT"],
+      "Medical Command": ["Chief Medical Officer", "Consultant"],
+    }),
+    {
+      rowOrder: ["director", "emt", "chief-medical-officer", "consultant"],
+      rankGroupOrder: ["Director", "EMT", "Chief Medical Officer", "Consultant"],
+    },
+  );
 });
 
 test("accepts departments configured outside the default list", () => {
