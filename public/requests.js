@@ -134,7 +134,7 @@ document.querySelector("#requests-list").addEventListener("click", async (event)
   const button = event.target.closest("[data-decision], [data-request-extension], [data-extension-decision], [data-reinitiate-resignation]");
   if (!button) return;
   const requestId = button.dataset.requestId || button.dataset.requestExtension;
-  const isResignationReinitiation = Boolean(button.dataset.reinitiateResignation);
+  const isResignationReinitiation = button.hasAttribute("data-reinitiate-resignation");
   const isExtensionRequest = Boolean(button.dataset.requestExtension);
   const isExtensionDecision = Boolean(button.dataset.extensionDecision);
   if (isResignationReinitiation
