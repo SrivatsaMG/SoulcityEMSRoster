@@ -1,5 +1,7 @@
 # Soulcity EMS RP roster
 
+For a plain-language guide to every page and staff action, see [ROSTER_TOOL_GUIDE.md](./ROSTER_TOOL_GUIDE.md).
+
 A self-hosted Soulcity EMS roster with search, filters, responder profiles, server-managed Discord sign-in through Supabase Auth, and a role-restricted admin editor.
 
 Roster records, access roles, and permissions are stored in Supabase. The app does not currently provide local JSON fallback storage; configure Supabase credentials for roster and access data.
