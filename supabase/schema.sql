@@ -92,6 +92,15 @@ create table if not exists public.loa_requests (
   end_reminder_sent_at timestamptz,
   ended_notification_sent_at timestamptz,
   roster_status_restored_at timestamptz,
+  extension_status text,
+  extension_requested_end_date date,
+  extension_requested_by text,
+  extension_requested_by_name text not null default '',
+  extension_requested_at timestamptz,
+  extension_reviewer_discord_id text,
+  extension_reviewer_name text,
+  extension_decision_note text not null default '',
+  extension_decided_at timestamptz,
   decision_note text not null default '',
   created_at timestamptz not null default now(),
   decided_at timestamptz,
@@ -109,7 +118,16 @@ alter table public.loa_requests
   add column if not exists ended_at timestamptz,
   add column if not exists end_reminder_sent_at timestamptz,
   add column if not exists ended_notification_sent_at timestamptz,
-  add column if not exists roster_status_restored_at timestamptz;
+  add column if not exists roster_status_restored_at timestamptz,
+  add column if not exists extension_status text,
+  add column if not exists extension_requested_end_date date,
+  add column if not exists extension_requested_by text,
+  add column if not exists extension_requested_by_name text not null default '',
+  add column if not exists extension_requested_at timestamptz,
+  add column if not exists extension_reviewer_discord_id text,
+  add column if not exists extension_reviewer_name text,
+  add column if not exists extension_decision_note text not null default '',
+  add column if not exists extension_decided_at timestamptz;
 
 alter table public.loa_requests alter column end_date drop not null;
 update public.loa_requests set end_date = null where request_type = 'resignation';

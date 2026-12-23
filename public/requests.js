@@ -40,6 +40,7 @@ function renderRequests(requests) {
   }
   list.innerHTML = requests.map((request) => {
     const isResignation = request.request_type === "resignation";
+    const extensionPending = request.extension_status === "pending";
     return `<article class="request-review-card">
       <div class="request-review-heading">
         <div><span class="request-kind">${isResignation ? "RESIGNATION" : "LEAVE OF ABSENCE"}</span><h2>${escapeHtml(request.applicant_name)}</h2><span>${escapeHtml(request.applicant_rank || "Role unavailable")}${request.discord_id ? ` · Discord ${escapeHtml(request.discord_id)}` : ""}</span></div>
@@ -51,8 +52,17 @@ function renderRequests(requests) {
         ? `<p class="request-decision-note">Approved By: ${escapeHtml(request.reviewer_name || "Administrator")}</p>`
         : ""}
       ${request.status === "pending" ? `<label class="request-note-label">Decision note (optional)<textarea maxlength="500" data-note-for="${escapeHtml(request.id)}"></textarea></label><div class="request-review-actions"><button class="button button-outline" type="button" data-decision="rejected" data-request-id="${escapeHtml(request.id)}">Reject</button><button class="button button-primary" type="button" data-decision="approved" data-request-id="${escapeHtml(request.id)}">Approve</button></div>` : `<p class="request-decision-note">${request.decision_note ? `Decision note: ${escapeHtml(request.decision_note)}` : ""}</p>`}
-      ${!isResignation && request.status === "approved"
-        ? `<label class="request-note-label">Extend LOA to <input type="date" data-extension-date-for="${escapeHtml(request.id)}" value="" min="${escapeHtml(followingDate(request.end_date))}" required></label><div class="request-review-actions"><button class="button button-outline" type="button" data-extend-loa="${escapeHtml(request.id)}">Save extension</button></div>`
+      ${extensionPending
+        ? `<div class="request-extension-pending"><strong>Extension approval pending</strong><span>Requested by ${escapeHtml(request.extension_requested_by_name || "LOA applicant")} on ${escapeHtml(new Date(request.extension_requested_at).toLocaleString())}</span><span>Current end date: ${escapeHtml(request.end_date)} · Requested end date: ${escapeHtml(request.extension_requested_end_date)}</span><label class="request-note-label">Decision note (optional)<textarea maxlength="500" data-extension-note-for="${escapeHtml(request.id)}"></textarea></label><div class="request-review-actions"><button class="button button-outline" type="button" data-extension-decision="rejected" data-request-id="${escapeHtml(request.id)}">Reject extension</button><button class="button button-primary" type="button" data-extension-decision="approved" data-request-id="${escapeHtml(request.id)}">Approve extension</button></div></div>`
+        : ""}
+      ${!isResignation && request.status === "approved" && !extensionPending
+        ? `<label class="request-note-label">Request end-date extension to <input type="date" data-extension-date-for="${escapeHtml(request.id)}" value="" min="${escapeHtml(followingDate(request.end_date))}" required></label><div class="request-review-actions"><button class="button button-outline" type="button" data-request-extension="${escapeHtml(request.id)}">Request extension</button></div>`
+        : ""}
+      ${!extensionPending && request.extension_status === "rejected"
+        ? `<p class="request-decision-note">Extension to ${escapeHtml(request.extension_requested_end_date)} rejected by ${escapeHtml(request.extension_reviewer_name || "the team")}.${request.extension_decision_note ? ` ${escapeHtml(request.extension_decision_note)}` : ""}</p>`
+        : ""}
+      ${!extensionPending && request.extension_status === "approved"
+        ? `<p class="request-decision-note">Extension approved by ${escapeHtml(request.extension_reviewer_name || "the team")} through ${escapeHtml(request.end_date)}.</p>`
         : ""}
     </article>`;
   }).join("");
@@ -62,7 +72,9 @@ async function loadRequests() {
   const result = await api("/api/loa");
   const requests = result.requests || [];
   renderRequests(requests);
-  updatePendingApplicationBadge(requests.filter((request) => request.status === "pending").length);
+  updatePendingApplicationBadge(requests.filter((request) => (
+    request.status === "pending" || request.extension_status === "pending"
+  )).length);
 }
 
 function updatePendingApplicationBadge(pendingCount) {
@@ -96,29 +108,40 @@ function startPendingApplicationPolling() {
 }
 
 document.querySelector("#requests-list").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-decision], [data-extend-loa]");
+  const button = event.target.closest("[data-decision], [data-request-extension], [data-extension-decision]");
   if (!button) return;
-  const requestId = button.dataset.requestId || button.dataset.extendLoa;
-  const isExtension = Boolean(button.dataset.extendLoa);
-  const note = isExtension ? "" : document.querySelector(`[data-note-for="${CSS.escape(requestId)}"]`)?.value || "";
-  const endDate = isExtension
+  const requestId = button.dataset.requestId || button.dataset.requestExtension;
+  const isExtensionRequest = Boolean(button.dataset.requestExtension);
+  const isExtensionDecision = Boolean(button.dataset.extensionDecision);
+  const note = isExtensionRequest ? ""
+    : isExtensionDecision
+      ? document.querySelector(`[data-extension-note-for="${CSS.escape(requestId)}"]`)?.value || ""
+      : document.querySelector(`[data-note-for="${CSS.escape(requestId)}"]`)?.value || "";
+  const endDate = isExtensionRequest
     ? document.querySelector(`[data-extension-date-for="${CSS.escape(requestId)}"]`)?.value
     : "";
-  if (isExtension && !endDate) {
-    toast("Choose a new LOA end date.", true);
+  if (isExtensionRequest && !endDate) {
+    toast("Choose a new end date for the extension request.", true);
     return;
   }
   button.disabled = true;
   try {
-    await api(`/api/loa/${encodeURIComponent(requestId)}`, {
+    const result = await api(`/api/loa/${encodeURIComponent(requestId)}`, {
       method: "PATCH",
-      body: JSON.stringify(isExtension
-        ? { action: "extend", endDate }
-        : { status: button.dataset.decision, note }),
+      body: JSON.stringify(isExtensionRequest
+        ? { action: "request_extension", endDate }
+        : isExtensionDecision
+          ? { action: "review_extension", status: button.dataset.extensionDecision, note }
+          : { status: button.dataset.decision, note }),
     });
-    toast(isExtension
-      ? "LOA extension saved and sent to Discord."
-      : button.dataset.decision === "approved" ? "Request approved." : "Request rejected.");
+    toast(isExtensionRequest
+      ? result.teamNotified
+        ? "Extension request sent to the team for approval."
+        : "Extension request saved, but the team could not be notified. Contact a manager."
+      : isExtensionDecision
+        ? `LOA extension ${button.dataset.extensionDecision}.`
+        : button.dataset.decision === "approved" ? "Request approved." : "Request rejected.",
+    isExtensionRequest && !result.teamNotified);
     await loadRequests();
   } catch (error) {
     button.disabled = false;

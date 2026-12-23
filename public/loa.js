@@ -49,9 +49,18 @@ async function loadHistory() {
         ? `<small>Approved By: ${escapeHtml(request.reviewer_name || "Administrator")}</small>`
         : ""}
       ${request.decision_note ? `<small>${escapeHtml(request.decision_note)}</small>` : ""}
+      ${request.extension_status === "pending"
+        ? `<p class="extension-status-note">Extension to ${escapeHtml(request.extension_requested_end_date)} is waiting for team approval.</p>`
+        : request.extension_status === "approved"
+          ? `<p class="extension-status-note">Extension approved through ${escapeHtml(request.end_date)} by ${escapeHtml(request.extension_reviewer_name || "the team")}.</p>`
+          : request.extension_status === "rejected"
+            ? `<p class="extension-status-note">Extension to ${escapeHtml(request.extension_requested_end_date || "the requested date")} was not approved.${request.extension_decision_note ? ` ${escapeHtml(request.extension_decision_note)}` : ""}</p>`
+            : ""}
       ${request.request_type === "loa" && request.status === "approved" && request.discord_id === profile.discordId
-        ? `<label>Extend LOA to <input type="date" data-extension-date-for="${escapeHtml(request.id)}" min="${escapeHtml(followingDate(request.end_date))}" required></label>
-          <button class="button button-outline" type="button" data-extend-loa="${escapeHtml(request.id)}">Extend my LOA</button>
+        ? `${request.extension_status !== "pending"
+          ? `<label>Request extension to <input type="date" data-extension-date-for="${escapeHtml(request.id)}" min="${escapeHtml(followingDate(request.end_date))}" required></label>
+            <button class="button button-outline" type="button" data-request-extension="${escapeHtml(request.id)}">Request extension</button>`
+          : ""}
           <button class="button button-outline" type="button" data-end-loa="${escapeHtml(request.id)}">End my LOA</button>`
         : ""}
     </article>
@@ -76,25 +85,29 @@ document.querySelector("#loa-tab").addEventListener("click", () => selectRequest
 document.querySelector("#resignation-tab").addEventListener("click", () => selectRequest("resignation"));
 
 document.querySelector("#loa-history").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-end-loa], [data-extend-loa]");
+  const button = event.target.closest("[data-end-loa], [data-request-extension]");
   if (!button) return;
-  const isExtension = Boolean(button.dataset.extendLoa);
-  const requestId = button.dataset.extendLoa || button.dataset.endLoa;
-  const endDate = isExtension
+  const isExtensionRequest = Boolean(button.dataset.requestExtension);
+  const requestId = button.dataset.requestExtension || button.dataset.endLoa;
+  const endDate = isExtensionRequest
     ? document.querySelector(`[data-extension-date-for="${CSS.escape(requestId)}"]`)?.value
     : "";
-  if (isExtension && !endDate) {
-    toast("Choose a new LOA end date.", true);
+  if (isExtensionRequest && !endDate) {
+    toast("Choose a new end date for your extension request.", true);
     return;
   }
-  if (!isExtension && !window.confirm("End this LOA and restore your previous roster status?")) return;
+  if (!isExtensionRequest && !window.confirm("End this LOA and restore your previous roster status?")) return;
   button.disabled = true;
   try {
-    await api(`/api/loa/${encodeURIComponent(requestId)}`, {
+    const result = await api(`/api/loa/${encodeURIComponent(requestId)}`, {
       method: "PATCH",
-      body: JSON.stringify(isExtension ? { action: "extend", endDate } : { action: "end" }),
+      body: JSON.stringify(isExtensionRequest ? { action: "request_extension", endDate } : { action: "end" }),
     });
-    toast(isExtension ? "Your LOA has been extended." : "Your LOA has ended.");
+    toast(isExtensionRequest
+      ? result.teamNotified
+        ? "Your extension request was sent to the team for approval."
+        : "Your extension request was saved, but the team could not be notified. Contact a manager."
+      : "Your LOA has ended.", isExtensionRequest && !result.teamNotified);
     await loadHistory();
   } catch (error) {
     button.disabled = false;

@@ -1,5 +1,6 @@
 {
   "outputDirectory": "public",
+  "cleanUrls": true,
   "functions": {
     "api/[...path].mjs": {
       "includeFiles": "data/roster.json"

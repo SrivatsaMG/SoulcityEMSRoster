@@ -232,6 +232,47 @@ test("LOA extension webhook reports the new and previous end dates", () => {
   assert.ok(fields.some((field) => field.name === "Previous end date" && field.value === "2027-01-01"));
 });
 
+test("LOA extension requests notify the team and include the approving reviewer", () => {
+  const request = {
+    id: "request-3",
+    request_type: "loa",
+    applicant_name: "Roster User",
+    discord_id: "applicant-id",
+    start_date: "2026-12-01",
+    end_date: "2027-01-15",
+    extension_status: "pending",
+    extension_requested_end_date: "2027-01-22",
+    extension_requested_by_name: "Roster User",
+    extension_decision_note: "Approved by the team.",
+  };
+  const roles = ["123456789012345678"];
+  const submitted = buildLoaWebhookPayload(request, "extension_requested", "https://roster.example", roles);
+  assert.equal(submitted.embeds[0].title, "LOA EXTENSION REQUESTED");
+  assert.equal(submitted.embeds[0].url, "https://roster.example/requests?request=request-3");
+  assert.ok(submitted.embeds[0].fields.some((field) => (
+    field.name === "Current end date" && field.value === "2027-01-15"
+  )));
+  assert.ok(submitted.embeds[0].fields.some((field) => (
+    field.name === "Requested end date" && field.value === "2027-01-22"
+  )));
+  assert.ok(submitted.content.includes("<@&123456789012345678>"));
+  assert.deepEqual(submitted.allowed_mentions, { roles });
+
+  const approved = buildLoaWebhookPayload({
+    ...request,
+    end_date: "2027-01-22",
+    previous_end_date: "2027-01-15",
+    extension_reviewer_name: "Roster Manager",
+    extension_reviewer_discord_id: "manager-id",
+  }, "extension_approved", "https://roster.example", roles);
+  assert.equal(approved.embeds[0].title, "LOA EXTENSION APPROVED");
+  assert.ok(approved.embeds[0].fields.some((field) => (
+    field.name === "Approved By" && field.value === "Roster Manager (<@manager-id>)"
+  )));
+  assert.equal(approved.content, "<@manager-id> approved this LOA extension request.");
+  assert.deepEqual(approved.allowed_mentions, { parse: ["users"] });
+});
+
 test("binds Discord role checks to the Supabase user's Discord identity", () => {
   assert.equal(
     discordUserId({ identities: [{ provider: "discord", id: "discord-user" }] }),
@@ -260,10 +301,21 @@ test("does not expose Supabase configuration or SDK assets to the browser", asyn
     const response = await fetch(`${baseUrl}${path}`);
     assert.equal(response.status, 404, `${path} should not be exposed`);
   }
-  for (const pagePath of ["/", "/access.html", "/loa.html", "/requests.html", "/radio.html"]) {
+  for (const pagePath of ["/", "/access", "/loa", "/requests", "/radio"]) {
     const page = await fetch(`${baseUrl}${pagePath}`);
     assert.equal(page.status, 200);
     assert.doesNotMatch(await page.text(), /config\.js|supabase\.js/, `${pagePath} should not load browser auth assets`);
+  }
+  for (const [legacyPath, cleanPath] of [
+    ["/radio.html", "/radio"],
+    ["/loa.html", "/loa"],
+    ["/requests.html?request=example", "/requests?request=example"],
+    ["/access.html", "/access"],
+    ["/index.html", "/"],
+  ]) {
+    const redirect = await fetch(`${baseUrl}${legacyPath}`, { redirect: "manual" });
+    assert.equal(redirect.status, 308, `${legacyPath} should redirect`);
+    assert.equal(redirect.headers.get("location"), cleanPath);
   }
   const profileScript = await fetch(`${baseUrl}/nav-profile.js?v=1`);
   assert.equal(profileScript.status, 200);

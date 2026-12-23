@@ -1111,28 +1111,50 @@ export function buildLoaWebhookPayload(
     ended: "LOA ENDED",
     extended: "LOA EXTENDED",
     ending_tomorrow: "LOA ENDS TOMORROW",
+    extension_requested: "LOA EXTENSION REQUESTED",
+    extension_approved: "LOA EXTENSION APPROVED",
+    extension_rejected: "LOA EXTENSION REJECTED",
   };
   const title = eventTitles[event] || `NEW ${typeName} REQUEST`;
   const color = event === "approved" ? 3066993
     : event === "rejected" ? 15158332
       : event === "ended" ? 9807270
         : event === "extended" ? 3447003
-          : event === "ending_tomorrow" ? 15105570 : 16705372;
+          : event === "extension_approved" ? 3066993
+            : event === "extension_rejected" ? 15158332
+              : event === "ending_tomorrow" ? 15105570 : 16705372;
   const requestUrl = event === "approved" || event === "rejected" || event === "ended" || event === "ending_tomorrow"
-    ? `${baseUrl}/loa.html`
-    : `${baseUrl}/requests.html?request=${encodeURIComponent(request.id || "")}`;
+    ? `${baseUrl}/loa`
+    : `${baseUrl}/requests?request=${encodeURIComponent(request.id || "")}`;
   const isResignation = request.request_type === "resignation";
   const approvedBy = request.reviewer_discord_id
     ? `${request.reviewer_name || "Administrator"} (<@${request.reviewer_discord_id}>)`
     : request.reviewer_name || "Unknown";
+  const extensionReviewer = request.extension_reviewer_discord_id
+    ? `${request.extension_reviewer_name || "Administrator"} (<@${request.extension_reviewer_discord_id}>)`
+    : request.extension_reviewer_name || "Unknown";
   const isEndNotice = event === "ended" || event === "ending_tomorrow";
+  const isExtensionDecision = event === "extension_approved" || event === "extension_rejected";
   const roleMentions = roleIds.map((roleId) => `<@&${roleId}>`).join(" ");
   const fields = [
     { name: "Applicant", value: request.applicant_name || "Unknown", inline: true },
     { name: "Roster role", value: request.applicant_rank || "Not found on roster", inline: true },
     { name: "Discord ID", value: request.discord_id || "Unknown", inline: true },
     { name: "From", value: request.start_date || "Unknown", inline: true },
-    ...(!isResignation ? [{ name: event === "ended" || event === "ending_tomorrow" ? "End date" : "To", value: request.end_date || "Unknown", inline: true }] : []),
+    ...(!isResignation && (event === "extension_requested" || event === "extension_rejected")
+      ? [
+        { name: "Current end date", value: request.end_date || "Unknown", inline: true },
+        { name: "Requested end date", value: request.extension_requested_end_date || "Unknown", inline: true },
+        ...(event === "extension_requested"
+          ? [{ name: "Requested By", value: request.extension_requested_by_name || "LOA applicant", inline: true }]
+          : []),
+      ]
+      : !isResignation
+        ? [{ name: event === "ended" || event === "ending_tomorrow" ? "End date" : "To", value: request.end_date || "Unknown", inline: true }]
+        : []),
+    ...(event === "extension_approved" && request.previous_end_date
+      ? [{ name: "Previous end date", value: request.previous_end_date, inline: true }]
+      : []),
     ...(event === "extended" && request.previous_end_date
       ? [{ name: "Previous end date", value: request.previous_end_date, inline: true }]
       : []),
@@ -1143,12 +1165,31 @@ export function buildLoaWebhookPayload(
     ...(event === "approved"
       ? [{ name: "Approved By", value: approvedBy, inline: true }]
       : []),
+    ...(event === "extension_approved"
+      ? [{ name: "Approved By", value: extensionReviewer, inline: true }]
+      : []),
+    ...(event === "extension_rejected"
+      ? [{ name: "Reviewed By", value: extensionReviewer, inline: true }]
+      : []),
     ...((event === "approved" || event === "rejected")
       ? [{ name: "Decision note", value: request.decision_note || "No note", inline: false }]
       : []),
+    ...(isExtensionDecision
+      ? [{ name: "Decision note", value: request.extension_decision_note || "No note", inline: false }]
+      : []),
   ];
   return {
-    ...(event === "approved" && request.reviewer_discord_id
+    ...(event === "extension_requested"
+      ? {
+        content: `${roleMentions ? `${roleMentions} ` : ""}An LOA extension request needs team approval.`,
+        allowed_mentions: { roles: roleIds },
+      }
+      : event === "extension_approved" && request.extension_reviewer_discord_id
+        ? {
+          content: `<@${request.extension_reviewer_discord_id}> approved this LOA extension request.`,
+          allowed_mentions: { parse: ["users"] },
+        }
+        : event === "approved" && request.reviewer_discord_id
       ? {
         content: `<@${request.reviewer_discord_id}> approved this ${typeName.toLowerCase()} request.`,
         allowed_mentions: { parse: ["users"] },
@@ -1158,7 +1199,12 @@ export function buildLoaWebhookPayload(
           content: `${roleMentions ? `${roleMentions} ` : ""}${event === "ended" ? "This LOA has ended." : "This LOA ends tomorrow."}`,
           allowed_mentions: { roles: roleIds },
         }
-        : {}),
+        : event === "extension_rejected"
+          ? {
+            content: "An LOA extension request was rejected.",
+            allowed_mentions: { parse: [] },
+          }
+          : {}),
     embeds: [{
       title,
       url: requestUrl,
@@ -1231,15 +1277,24 @@ async function processLoaReminders() {
     end_date: `lte.${today}`,
   });
   for (const loa of expiredRequests) {
+    const endUpdate = {
+      status: "ended",
+      ended_at: now.toISOString(),
+      ...(loa.extension_status === "pending"
+        ? {
+          extension_status: "rejected",
+          extension_reviewer_name: "System",
+          extension_decision_note: "The LOA ended before the team approved the extension.",
+          extension_decided_at: now.toISOString(),
+        }
+        : {}),
+    };
     const rows = await supabaseLoaRequest("PATCH", {
       id: `eq.${loa.id}`,
       request_type: "eq.loa",
       status: "eq.approved",
       end_date: `lte.${today}`,
-    }, {
-      status: "ended",
-      ended_at: now.toISOString(),
-    });
+    }, endUpdate);
     if (rows[0]) automaticallyEnded += 1;
   }
 
@@ -1282,7 +1337,7 @@ async function sendLoaDecisionDm(request) {
   if (!DISCORD_BOT_TOKEN || !request.discord_id) return;
   const typeName = request.request_type === "resignation" ? "resignation" : "LOA";
   const status = request.status === "approved" ? "approved" : "rejected";
-  const content = `Your ${typeName} request has been ${status}.\nFrom: ${request.start_date}${request.request_type === "resignation" ? "" : ` to ${request.end_date}`}\n${request.decision_note ? `Note: ${request.decision_note}\n` : ""}View your requests: ${getPublicBaseUrl()}/loa.html`;
+  const content = `Your ${typeName} request has been ${status}.\nFrom: ${request.start_date}${request.request_type === "resignation" ? "" : ` to ${request.end_date}`}\n${request.decision_note ? `Note: ${request.decision_note}\n` : ""}View your requests: ${getPublicBaseUrl()}/loa`;
   try {
     const channelResponse = await fetch("https://discord.com/api/v10/users/@me/channels", {
       method: "POST",
@@ -1925,8 +1980,16 @@ async function handleApi(request, response, url) {
       if (!isAdmin && !superAdmin) {
         throw Object.assign(new Error("Only request managers can view pending application counts."), { status: 403 });
       }
-      const rows = await supabaseLoaRequest("GET", { select: "id", status: "eq.pending" });
-      sendJson(response, 200, { count: rows.length });
+      const [requests, extensions] = await Promise.all([
+        supabaseLoaRequest("GET", { select: "id", status: "eq.pending" }),
+        supabaseLoaRequest("GET", {
+          select: "id",
+          request_type: "eq.loa",
+          status: "eq.approved",
+          extension_status: "eq.pending",
+        }),
+      ]);
+      sendJson(response, 200, { count: requests.length + extensions.length });
       return true;
     }
     const roster = await loadRoster();
@@ -1973,6 +2036,14 @@ async function handleApi(request, response, url) {
       }, {
         status: "ended",
         ended_at: endedAt,
+        ...(current.extension_status === "pending"
+          ? {
+            extension_status: "rejected",
+            extension_reviewer_name: "System",
+            extension_decision_note: "The LOA ended before the team approved the extension.",
+            extension_decided_at: endedAt,
+          }
+          : {}),
       });
       if (!rows[0]) throw Object.assign(new Error("This LOA has already been updated. Refresh and try again."), { status: 409 });
       if (rows[0].roster_member_id) {
@@ -1998,7 +2069,7 @@ async function handleApi(request, response, url) {
       return true;
     }
 
-    if (payload.action === "extend") {
+    if (payload.action === "request_extension") {
       if (!isValidDate(payload.endDate)) {
         throw Object.assign(new Error("New end date must use YYYY-MM-DD format."), { status: 400 });
       }
@@ -2025,17 +2096,92 @@ async function handleApi(request, response, url) {
       if (payload.endDate < current.start_date) {
         throw Object.assign(new Error("End date cannot be before the LOA start date."), { status: 400 });
       }
+      if (current.extension_status === "pending") {
+        throw Object.assign(new Error("An extension request is already waiting for team approval."), { status: 409 });
+      }
+      const currentExtensionStatus = current.extension_status == null
+        ? "is.null"
+        : `eq.${current.extension_status}`;
+      const extensionRequesterName = user.user_metadata?.global_name
+        || user.user_metadata?.name
+        || user.user_metadata?.full_name
+        || "Discord member";
+      const requestedAt = new Date().toISOString();
       const rows = await supabaseLoaRequest("PATCH", {
         id: `eq.${loaMatch[1]}`,
         request_type: "eq.loa",
         status: "eq.approved",
         end_date: `eq.${current.end_date}`,
+        extension_status: currentExtensionStatus,
       }, {
-        end_date: payload.endDate,
-        end_reminder_sent_at: null,
+        extension_status: "pending",
+        extension_requested_end_date: payload.endDate,
+        extension_requested_by: actorDiscordId,
+        extension_requested_by_name: extensionRequesterName,
+        extension_requested_at: requestedAt,
+        extension_reviewer_discord_id: null,
+        extension_reviewer_name: null,
+        extension_decision_note: "",
+        extension_decided_at: null,
       });
       if (!rows[0]) throw Object.assign(new Error("This LOA has already been updated. Refresh and try again."), { status: 409 });
-      await sendLoaWebhook({ ...rows[0], previous_end_date: current.end_date }, "extended");
+      const teamNotified = await sendLoaWebhook(rows[0], "extension_requested");
+      sendJson(response, 200, { ...rows[0], teamNotified });
+      return true;
+    }
+
+    if (payload.action === "review_extension") {
+      const isAdmin = isSuperAdmin(user)
+        || await hasAdminRole(user, getDiscordProviderToken(request))
+        || await hasPermission(user, "manage_requests", getDiscordProviderToken(request));
+      if (!isAdmin) {
+        throw Object.assign(new Error("Only request managers can approve or reject LOA extensions."), { status: 403 });
+      }
+      if (!["approved", "rejected"].includes(payload.status)) {
+        throw Object.assign(new Error("status must be approved or rejected."), { status: 400 });
+      }
+      const currentRows = await supabaseLoaRequest("GET", { id: `eq.${loaMatch[1]}` });
+      const current = currentRows[0];
+      if (!current) throw Object.assign(new Error("LOA request not found."), { status: 404 });
+      if (current.request_type !== "loa" || current.status !== "approved" || current.extension_status !== "pending") {
+        throw Object.assign(new Error("This LOA has no extension waiting for approval."), { status: 409 });
+      }
+      if (current.extension_requested_by === actorDiscordId) {
+        throw Object.assign(new Error("You cannot approve your own extension request."), { status: 403 });
+      }
+      if (!isValidDate(current.extension_requested_end_date) || current.extension_requested_end_date <= current.end_date) {
+        throw Object.assign(new Error("The requested extension date is no longer valid."), { status: 409 });
+      }
+      const extensionReviewerName = user.user_metadata?.global_name
+        || user.user_metadata?.name
+        || user.user_metadata?.full_name
+        || "Administrator";
+      const decidedAt = new Date().toISOString();
+      const extensionDecisionNote = typeof payload.note === "string" ? payload.note.trim().slice(0, 500) : "";
+      const rows = await supabaseLoaRequest("PATCH", {
+        id: `eq.${loaMatch[1]}`,
+        request_type: "eq.loa",
+        status: "eq.approved",
+        end_date: `eq.${current.end_date}`,
+        extension_status: "eq.pending",
+      }, {
+        extension_status: payload.status,
+        extension_reviewer_discord_id: actorDiscordId,
+        extension_reviewer_name: extensionReviewerName,
+        extension_decision_note: extensionDecisionNote,
+        extension_decided_at: decidedAt,
+        ...(payload.status === "approved"
+          ? {
+            end_date: current.extension_requested_end_date,
+            end_reminder_sent_at: null,
+          }
+          : {}),
+      });
+      if (!rows[0]) throw Object.assign(new Error("This extension has already been reviewed. Refresh and try again."), { status: 409 });
+      await sendLoaWebhook({
+        ...rows[0],
+        previous_end_date: current.end_date,
+      }, payload.status === "approved" ? "extension_approved" : "extension_rejected");
       sendJson(response, 200, rows[0]);
       return true;
     }
@@ -2527,12 +2673,12 @@ function getPublicBaseUrl() {
 async function serveStatic(response, pathname) {
   const files = {
     "/": ["index.html", "text/html; charset=utf-8"],
-    "/radio.html": ["radio.html", "text/html; charset=utf-8"],
-    "/loa.html": ["loa.html", "text/html; charset=utf-8"],
+    "/radio": ["radio.html", "text/html; charset=utf-8"],
+    "/loa": ["loa.html", "text/html; charset=utf-8"],
     "/loa.js": ["loa.js", "text/javascript; charset=utf-8"],
-    "/requests.html": ["requests.html", "text/html; charset=utf-8"],
+    "/requests": ["requests.html", "text/html; charset=utf-8"],
     "/requests.js": ["requests.js", "text/javascript; charset=utf-8"],
-    "/access.html": ["access.html", "text/html; charset=utf-8"],
+    "/access": ["access.html", "text/html; charset=utf-8"],
     "/access.js": ["access.js", "text/javascript; charset=utf-8"],
     "/auth-cleanup.js": ["auth-cleanup.js", "text/javascript; charset=utf-8"],
     "/nav-profile.js": ["nav-profile.js", "text/javascript; charset=utf-8"],
@@ -2587,6 +2733,18 @@ export async function handleRequest(request, response) {
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
       sendText(response, 405, "Method not allowed.");
+      return;
+    }
+    const legacyPage = {
+      "/radio.html": "/radio",
+      "/loa.html": "/loa",
+      "/requests.html": "/requests",
+      "/access.html": "/access",
+      "/index.html": "/",
+    }[url.pathname];
+    if (legacyPage) {
+      response.writeHead(308, { Location: `${legacyPage}${url.search}` });
+      response.end();
       return;
     }
     await serveStatic(response, url.pathname);

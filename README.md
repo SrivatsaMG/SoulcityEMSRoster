@@ -20,7 +20,7 @@ The local JSON starter roster is fictional; replace it with approved community r
 ## Deploy to Vercel
 
 1. Import the GitHub repository into Vercel. The included [`vercel.json`](./vercel.json) configures the public assets and routes API requests to a Node.js serverless function.
-2. In **Project Settings → Environment Variables**, add `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DISCORD_GUILD_ID`, `DISCORD_ADMIN_ROLE_ID`, `DISCORD_LOA_WEBHOOK_URL`, and a strong random `CRON_SECRET`. Set `DISCORD_LOA_NOTIFY_ROLE_IDS` to a comma-separated list of Discord role IDs to ping for LOA end notices. Use the same values as the local `.env`; keep secrets private.
+2. In **Project Settings → Environment Variables**, add `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DISCORD_GUILD_ID`, `DISCORD_ADMIN_ROLE_ID`, `DISCORD_LOA_WEBHOOK_URL`, and a strong random `CRON_SECRET`. Set `DISCORD_LOA_NOTIFY_ROLE_IDS` to a comma-separated list of Discord role IDs to ping for extension approvals and LOA end notices. Use the same values as the local `.env`; keep secrets private.
 3. Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor if you have not already created the roster table.
 4. Add your production Vercel domain to Supabase **Authentication → URL Configuration → Redirect URLs**. Set `PUBLIC_BASE_URL` in Vercel only if you need to override the production domain Vercel detects.
 5. Redeploy after setting the environment variables.
@@ -61,7 +61,7 @@ Supabase Storage is not currently needed: the app has no user-uploaded images or
 - `POST /api/roster` — add a responder (authorized Discord role)
 - `PATCH /api/roster/:id` — update a responder (authorized Discord role)
 - `DELETE /api/roster/:id` — remove a responder (authorized Discord role)
-- `PATCH /api/loa/:id` — approve/reject requests, extend an approved LOA, or let its applicant end it
+- `PATCH /api/loa/:id` — approve/reject requests or extension requests, request an approved LOA extension, or let its applicant end it
 - `POST /api/sheet-sync` — secret-authenticated Google Sheets bridge for roster changes
 
 ## Google Sheets two-way sync
@@ -89,7 +89,7 @@ Super administrators can run the one-time Sheet migration through `POST /api/ros
 
 ## Access control page
 
-Discord user ID `1102116373703954513` is the super administrator. After signing in, open `/access.html` to grant other Discord users:
+Discord user ID `1102116373703954513` is the super administrator. After signing in, open `/access` to grant other Discord users:
 
 - Edit roster
 - Delete roster entries
@@ -101,11 +101,11 @@ Each user's direct permissions and assigned role IDs are stored in `access_permi
 
 For an existing Supabase project, run the additive [`supabase/access-permissions-migration.sql`](./supabase/access-permissions-migration.sql) in the Supabase SQL Editor. It adds the role-assignment column/table and permissions without touching roster records. `supabase/schema.sql` is for the full initial setup and includes unrelated roster changes.
 
-LOA and resignation webhooks include a clickable link to the request page and tag the approving Discord user under **Approved By**. An applicant can extend their own approved LOA from `/loa.html`; request managers can extend it from the requests page. Vercel runs the secured `/api/loa/reminders` cron daily at 08:00 UTC: it sends role-tagged webhook notices one day before the end date, automatically ends approved LOAs on their end date, restores the staff member's prior status, and posts the ended notice. Set `CRON_SECRET`, `DISCORD_LOA_WEBHOOK_URL`, and optional comma-separated `DISCORD_LOA_NOTIFY_ROLE_IDS` in Vercel. To DM applicants their approval/rejection decision as well, set the optional server-side `DISCORD_BOT_TOKEN`; the bot must be allowed to create/send DMs.
+LOA and resignation webhooks include a clickable link to the request page and tag the approving Discord user under **Approved By**. An applicant can request an extension for their own approved LOA from `/loa`; request managers can also submit extension requests. Extensions remain pending until another request manager approves or rejects them, and do not change the active end date until approved. The team is notified through the LOA webhook, with optional role mentions. Vercel runs the secured `/api/loa/reminders` cron daily at 08:00 UTC: it sends role-tagged webhook notices one day before the end date, automatically ends approved LOAs on their end date, restores the staff member's prior status, and posts the ended notice. Set `CRON_SECRET`, `DISCORD_LOA_WEBHOOK_URL`, and optional comma-separated `DISCORD_LOA_NOTIFY_ROLE_IDS` in Vercel. To DM applicants their approval/rejection decision as well, set the optional server-side `DISCORD_BOT_TOKEN`; the bot must be allowed to create/send DMs.
 
 The migration also creates the append-only `access_audit_logs` table. The Access Control page records role creation/update/deletion and user access grant/update/removal with actor, timestamp, and before/after state. Access managers can view the 200 most recent entries; all entries remain stored in Supabase.
 
-For an existing deployment, also run [`supabase/loa-lifecycle-migration.sql`](./supabase/loa-lifecycle-migration.sql) to enable LOA ending, extensions, and the single-date resignation format, then run [`supabase/loa-notification-migration.sql`](./supabase/loa-notification-migration.sql) to add delivery tracking for scheduled reminders and end notifications.
+For an existing deployment, also run [`supabase/loa-lifecycle-migration.sql`](./supabase/loa-lifecycle-migration.sql) to enable LOA ending, extensions, and the single-date resignation format, then run [`supabase/loa-notification-migration.sql`](./supabase/loa-notification-migration.sql) to add delivery tracking for scheduled notices and team-reviewed extension requests.
 
 ## Tests
 

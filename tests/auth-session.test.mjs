@@ -35,6 +35,7 @@ const loaRequests = [
     end_reminder_sent_at: null,
     ended_notification_sent_at: null,
     roster_status_restored_at: null,
+    extension_status: null,
   },
   {
     id: "00000000-0000-0000-0000-000000000002",
@@ -49,6 +50,7 @@ const loaRequests = [
     end_reminder_sent_at: null,
     ended_notification_sent_at: null,
     roster_status_restored_at: null,
+    extension_status: null,
   },
   {
     id: "00000000-0000-0000-0000-000000000003",
@@ -63,6 +65,7 @@ const loaRequests = [
     end_reminder_sent_at: null,
     ended_notification_sent_at: null,
     roster_status_restored_at: null,
+    extension_status: null,
   },
   {
     id: "00000000-0000-0000-0000-000000000004",
@@ -79,6 +82,8 @@ const loaRequests = [
     end_reminder_sent_at: null,
     ended_notification_sent_at: null,
     roster_status_restored_at: null,
+    extension_status: "pending",
+    extension_requested_end_date: dateOffset(14),
   },
 ];
 const rosterMember = { id: "responder-1", status: "LOA" };
@@ -90,20 +95,23 @@ globalThis.fetch = async (input, options = {}) => {
   const url = new URL(input);
   if (url.hostname === "supabase.test" && url.pathname === "/auth/v1/token" && url.searchParams.get("grant_type") === "pkce") {
     const body = JSON.parse(options.body);
-    assert.equal(body.auth_code, "test-auth-code");
+    assert.ok(["test-auth-code", "manager-auth-code"].includes(body.auth_code));
     exchangedVerifier = body.code_verifier;
+    const isManager = body.auth_code === "manager-auth-code";
     return new Response(JSON.stringify({
-      access_token: "test-supabase-access-token",
-      refresh_token: "test-supabase-refresh-token",
+      access_token: isManager ? "manager-supabase-access-token" : "test-supabase-access-token",
+      refresh_token: isManager ? "manager-supabase-refresh-token" : "test-supabase-refresh-token",
       expires_in: 3600,
-      provider_token: "test-discord-provider-token",
+      provider_token: isManager ? "manager-discord-provider-token" : "test-discord-provider-token",
     }), { status: 200 });
   }
   if (url.hostname === "supabase.test" && url.pathname === "/auth/v1/user") {
+    const authorization = options.headers?.Authorization || options.headers?.authorization;
+    const isManager = authorization === "Bearer manager-supabase-access-token";
     return new Response(JSON.stringify({
-      id: "supabase-user-id",
-      identities: [{ provider: "discord", id: "discord-user-id" }],
-      user_metadata: { global_name: "Roster User", avatar: "a_animated" },
+      id: isManager ? "manager-supabase-user-id" : "supabase-user-id",
+      identities: [{ provider: "discord", id: isManager ? "manager-discord-id" : "discord-user-id" }],
+      user_metadata: { global_name: isManager ? "Roster Manager" : "Roster User", avatar: "a_animated" },
     }), { status: 200 });
   }
   if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/access_permissions") {
@@ -138,10 +146,16 @@ globalThis.fetch = async (input, options = {}) => {
     return new Response(null, { status: 204 });
   }
   if (url.hostname === "discord.com" && url.pathname === "/api/users/@me") {
-    return new Response(JSON.stringify({ id: "discord-user-id" }), { status: 200 });
+    const authorization = options.headers?.Authorization || options.headers?.authorization;
+    return new Response(JSON.stringify({
+      id: authorization === "Bearer manager-discord-provider-token" ? "manager-discord-id" : "discord-user-id",
+    }), { status: 200 });
   }
   if (url.hostname === "discord.com" && url.pathname === "/api/users/@me/guilds/test-guild/member") {
-    return new Response(JSON.stringify({ roles: [] }), { status: 200 });
+    const authorization = options.headers?.Authorization || options.headers?.authorization;
+    return new Response(JSON.stringify({
+      roles: authorization === "Bearer manager-discord-provider-token" ? ["test-admin"] : [],
+    }), { status: 200 });
   }
   throw new Error(`Unexpected test outbound request: ${url}`);
 };
@@ -214,23 +228,78 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
       Origin: baseUrl,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ action: "extend", endDate: dateOffset(14) }),
+    body: JSON.stringify({ action: "request_extension", endDate: dateOffset(14) }),
   });
   assert.equal(otherRequest.status, 403);
 
+  const initialEndDate = loaRequests[0].end_date;
   const newEndDate = dateOffset(14);
-  const extension = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
+  const extensionRequest = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
     method: "PATCH",
     headers: {
       Cookie: sessionCookie,
       Origin: baseUrl,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ action: "extend", endDate: newEndDate }),
+    body: JSON.stringify({ action: "request_extension", endDate: newEndDate }),
   });
-  assert.equal(extension.status, 200);
+  assert.equal(extensionRequest.status, 200);
+  assert.equal((await extensionRequest.json()).teamNotified, true);
+  assert.equal(loaRequests[0].end_date, initialEndDate);
+  assert.equal(loaRequests[0].extension_status, "pending");
+  assert.equal(loaRequests[0].extension_requested_end_date, newEndDate);
+  assert.equal(loaRequests.length, 4);
+  const duplicateExtension = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
+    method: "PATCH",
+    headers: {
+      Cookie: sessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "request_extension", endDate: dateOffset(21) }),
+  });
+  assert.equal(duplicateExtension.status, 409);
+  const selfApproval = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
+    method: "PATCH",
+    headers: {
+      Cookie: sessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "review_extension", status: "approved" }),
+  });
+  assert.equal(selfApproval.status, 403);
+  const extensionNotice = webhookPayloads.find((payload) => payload.embeds[0].title === "LOA EXTENSION REQUESTED");
+  assert.ok(extensionNotice);
+  assert.ok(extensionNotice.content.includes("<@&123456789012345678>"));
+
+  const managerStart = await localFetch(`${baseUrl}/api/auth/start`, { redirect: "manual" });
+  const managerPkceCookie = cookiePair(responseCookies(managerStart), "soulcity_pkce");
+  const managerCallback = await localFetch(`${baseUrl}/api/auth/callback?code=manager-auth-code`, {
+    headers: { Cookie: managerPkceCookie },
+    redirect: "manual",
+  });
+  assert.equal(managerCallback.status, 303);
+  const managerSessionCookie = cookiePair(responseCookies(managerCallback), "soulcity_session");
+  const pendingCountResponse = await localFetch(`${baseUrl}/api/loa?view=pending-count`, {
+    headers: { Cookie: managerSessionCookie },
+  });
+  assert.equal(pendingCountResponse.status, 200);
+  assert.deepEqual(await pendingCountResponse.json(), { count: 2 });
+  const extensionApproval = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
+    method: "PATCH",
+    headers: {
+      Cookie: managerSessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "review_extension", status: "approved", note: "Approved by the team." }),
+  });
+  assert.equal(extensionApproval.status, 200);
   assert.equal(loaRequests[0].end_date, newEndDate);
-  assert.ok(webhookPayloads.some((payload) => payload.embeds[0].title === "LOA EXTENDED"));
+  assert.equal(loaRequests[0].extension_status, "approved");
+  assert.equal(loaRequests[0].extension_reviewer_discord_id, "manager-discord-id");
+  assert.ok(webhookPayloads.some((payload) => payload.embeds[0].title === "LOA EXTENSION APPROVED"));
 
   const csrfRejected = await localFetch(`${baseUrl}/api/auth/logout`, {
     method: "POST",
@@ -273,6 +342,8 @@ test("daily LOA cron sends end reminders and restores staff status on expiry", a
   });
   assert.ok(loaRequests[2].end_reminder_sent_at);
   assert.equal(loaRequests[3].status, "ended");
+  assert.equal(loaRequests[3].extension_status, "rejected");
+  assert.match(loaRequests[3].extension_decision_note, /before the team approved/);
   assert.ok(loaRequests[3].ended_notification_sent_at);
   assert.ok(loaRequests[3].roster_status_restored_at);
   assert.equal(rosterMember.status, "Reserve");
