@@ -90,7 +90,7 @@ const loaRequests = [
     extension_requested_end_date: dateOffset(14),
   },
 ];
-const rosterMember = { id: "responder-1", status: "LOA" };
+const rosterMember = { id: "responder-1", discordId: "discord-user-id", status: "LOA" };
 const rosterRows = [];
 const webhookPayloads = [];
 const webhookRequests = [];
@@ -216,7 +216,9 @@ globalThis.fetch = async (input, options = {}) => {
     }
     if (!options.method || options.method === "GET") {
       rosterReads += 1;
-      return new Response(JSON.stringify(rosterRows), { status: 200 });
+      return new Response(JSON.stringify(rosterRows.length
+        ? rosterRows
+        : [{ ...rosterMember, discord_id: rosterMember.discordId }]), { status: 200 });
     }
   }
   if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/roster_members") {
@@ -476,6 +478,20 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   assert.equal(loaRequests[0].extension_reviewer_discord_id, "manager-discord-id");
   assert.ok(webhookPayloads.some((payload) => payload.embeds[0].title === "LOA EXTENSION APPROVED"));
 
+  rosterMember.status = "Reserve";
+  const resignationApproval = await localFetch(`${baseUrl}/api/loa/${firstResignationRow.id}`, {
+    method: "PATCH",
+    headers: {
+      Cookie: managerSessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ status: "approved", note: "Reinitiation test." }),
+  });
+  assert.equal(resignationApproval.status, 200);
+  assert.equal(rosterMember.status, "Inactive");
+  assert.equal(loaRequests.find((row) => row.id === firstResignationRow.id)?.roster_status_before_loa, "Reserve");
+
   const reinitiation = await localFetch(`${baseUrl}/api/loa/${firstResignationRow.id}`, {
     method: "PATCH",
     headers: {
@@ -487,6 +503,7 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   });
   assert.equal(reinitiation.status, 200);
   assert.equal((await reinitiation.json()).status, "reinitiated");
+  assert.equal(rosterMember.status, "Reserve");
   const alreadyReinitiated = await localFetch(`${baseUrl}/api/loa/${firstResignationRow.id}`, {
     method: "PATCH",
     headers: {

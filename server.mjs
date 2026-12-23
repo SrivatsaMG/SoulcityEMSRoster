@@ -2173,6 +2173,11 @@ async function handleApi(request, response, url) {
         status: `eq.${current.status}`,
       }, { status: "reinitiated" });
       if (!rows[0]) throw Object.assign(new Error("This resignation has already been updated."), { status: 409 });
+      if (current.status === "approved" && current.roster_member_id) {
+        await updateRosterMember(current.roster_member_id, {
+          status: current.roster_status_before_loa || "Active",
+        });
+      }
       sendJson(response, 200, rows[0]);
       return true;
     }
@@ -2365,7 +2370,7 @@ async function handleApi(request, response, url) {
     if (current.status !== "pending") {
       throw Object.assign(new Error("This request has already been reviewed."), { status: 409 });
     }
-    if (payload.status === "approved" && current.request_type === "loa" && current.roster_member_id) {
+    if (payload.status === "approved" && ["loa", "resignation"].includes(current.request_type) && current.roster_member_id) {
       const member = (await loadRoster()).find((entry) => entry.id === current.roster_member_id);
       previousRosterStatus = member?.status || null;
     }

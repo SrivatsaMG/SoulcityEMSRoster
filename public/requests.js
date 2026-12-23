@@ -138,7 +138,7 @@ document.querySelector("#requests-list").addEventListener("click", async (event)
   const isExtensionRequest = Boolean(button.dataset.requestExtension);
   const isExtensionDecision = Boolean(button.dataset.extensionDecision);
   if (isResignationReinitiation
-    && !window.confirm("Allow this applicant to submit a new resignation request?")) return;
+    && !window.confirm("Allow this applicant to submit a new resignation request and restore the member's previous roster status?")) return;
   const note = isExtensionRequest ? ""
     : isExtensionDecision
       ? document.querySelector(`[data-extension-note-for="${CSS.escape(requestId)}"]`)?.value || ""
