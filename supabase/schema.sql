@@ -89,6 +89,9 @@ create table if not exists public.loa_requests (
   reviewer_name text,
   roster_status_before_loa text,
   ended_at timestamptz,
+  end_reminder_sent_at timestamptz,
+  ended_notification_sent_at timestamptz,
+  roster_status_restored_at timestamptz,
   decision_note text not null default '',
   created_at timestamptz not null default now(),
   decided_at timestamptz,
@@ -103,7 +106,10 @@ alter table public.loa_requests
   add column if not exists applicant_rank text not null default '',
   add column if not exists request_type text not null default 'loa',
   add column if not exists roster_status_before_loa text,
-  add column if not exists ended_at timestamptz;
+  add column if not exists ended_at timestamptz,
+  add column if not exists end_reminder_sent_at timestamptz,
+  add column if not exists ended_notification_sent_at timestamptz,
+  add column if not exists roster_status_restored_at timestamptz;
 
 alter table public.loa_requests alter column end_date drop not null;
 update public.loa_requests set end_date = null where request_type = 'resignation';
@@ -126,6 +132,9 @@ grant all on public.loa_requests to service_role;
 
 create index if not exists loa_requests_status_created_idx
   on public.loa_requests (status, created_at desc);
+create index if not exists loa_requests_active_end_date_idx
+  on public.loa_requests (end_date)
+  where request_type = 'loa' and status = 'approved';
 
 create table if not exists public.access_audit_logs (
   id uuid primary key default gen_random_uuid(),

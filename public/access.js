@@ -278,7 +278,7 @@ async function initialize() {
       window.location.href = "/";
       return;
     }
-    document.querySelector("#access-account").textContent = `Super admin · ${me.username}`;
+    renderDiscordProfile("#access-profile", me, `Super admin · ${me.username}`);
     document.querySelector("#access-signout").hidden = false;
     await loadRoles();
     await loadUsers();

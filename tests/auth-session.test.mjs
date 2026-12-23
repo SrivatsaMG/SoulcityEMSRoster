@@ -8,7 +8,81 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-test";
 process.env.DISCORD_GUILD_ID = "test-guild";
 process.env.DISCORD_ADMIN_ROLE_ID = "test-admin";
 process.env.PUBLIC_BASE_URL = "https://roster.test";
+process.env.DISCORD_LOA_WEBHOOK_URL = "https://discord.test/loa-webhook";
+process.env.DISCORD_LOA_NOTIFY_ROLE_IDS = "123456789012345678";
+process.env.CRON_SECRET = "test-cron-secret";
 process.env.VERCEL = "";
+
+function dateOffset(days) {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+const today = dateOffset(0);
+const tomorrow = dateOffset(1);
+const loaRequests = [
+  {
+    id: "00000000-0000-0000-0000-000000000001",
+    discord_id: "discord-user-id",
+    applicant_name: "Roster User",
+    applicant_rank: "Paramedic",
+    request_type: "loa",
+    status: "approved",
+    start_date: dateOffset(-2),
+    end_date: dateOffset(7),
+    reason: "Personal leave",
+    end_reminder_sent_at: null,
+    ended_notification_sent_at: null,
+    roster_status_restored_at: null,
+  },
+  {
+    id: "00000000-0000-0000-0000-000000000002",
+    discord_id: "another-user-id",
+    applicant_name: "Another User",
+    applicant_rank: "EMT",
+    request_type: "loa",
+    status: "approved",
+    start_date: dateOffset(-2),
+    end_date: dateOffset(7),
+    reason: "Personal leave",
+    end_reminder_sent_at: null,
+    ended_notification_sent_at: null,
+    roster_status_restored_at: null,
+  },
+  {
+    id: "00000000-0000-0000-0000-000000000003",
+    discord_id: "tomorrow-user-id",
+    applicant_name: "Tomorrow User",
+    applicant_rank: "Paramedic",
+    request_type: "loa",
+    status: "approved",
+    start_date: today,
+    end_date: tomorrow,
+    reason: "Personal leave",
+    end_reminder_sent_at: null,
+    ended_notification_sent_at: null,
+    roster_status_restored_at: null,
+  },
+  {
+    id: "00000000-0000-0000-0000-000000000004",
+    discord_id: "today-user-id",
+    applicant_name: "Today User",
+    applicant_rank: "Paramedic",
+    roster_member_id: "responder-1",
+    roster_status_before_loa: "Reserve",
+    request_type: "loa",
+    status: "approved",
+    start_date: dateOffset(-5),
+    end_date: today,
+    reason: "Personal leave",
+    end_reminder_sent_at: null,
+    ended_notification_sent_at: null,
+    roster_status_restored_at: null,
+  },
+];
+const rosterMember = { id: "responder-1", status: "LOA" };
+const webhookPayloads = [];
 
 let exchangedVerifier = "";
 const localFetch = globalThis.fetch.bind(globalThis);
@@ -29,20 +103,45 @@ globalThis.fetch = async (input, options = {}) => {
     return new Response(JSON.stringify({
       id: "supabase-user-id",
       identities: [{ provider: "discord", id: "discord-user-id" }],
-      user_metadata: { global_name: "Roster User" },
+      user_metadata: { global_name: "Roster User", avatar: "a_animated" },
     }), { status: 200 });
   }
   if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/access_permissions") {
     return new Response("[]", { status: 200 });
   }
+  if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/loa_requests") {
+    const method = options.method || "GET";
+    const matchesFilters = (row) => [...url.searchParams.entries()].every(([key, value]) => {
+      if (key === "select" || key === "order") return true;
+      if (value === "is.null") return row[key] === null || row[key] === undefined;
+      if (value.startsWith("eq.")) return String(row[key]) === value.slice(3);
+      if (value.startsWith("lte.")) return String(row[key]) <= value.slice(4);
+      return true;
+    });
+    const matched = loaRequests.filter(matchesFilters);
+    if (method === "GET") return new Response(JSON.stringify(matched), { status: 200 });
+    if (method === "PATCH") {
+      const patch = JSON.parse(options.body);
+      for (const row of matched) Object.assign(row, patch);
+      return new Response(JSON.stringify(matched), { status: 200 });
+    }
+  }
+  if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/roster_members" && options.method === "PATCH") {
+    Object.assign(rosterMember, JSON.parse(options.body));
+    return new Response(JSON.stringify([rosterMember]), { status: 200 });
+  }
   if (url.hostname === "supabase.test" && url.pathname === "/auth/v1/logout") {
+    return new Response(null, { status: 204 });
+  }
+  if (url.hostname === "discord.test" && url.pathname === "/loa-webhook") {
+    webhookPayloads.push(JSON.parse(options.body));
     return new Response(null, { status: 204 });
   }
   if (url.hostname === "discord.com" && url.pathname === "/api/users/@me") {
     return new Response(JSON.stringify({ id: "discord-user-id" }), { status: 200 });
   }
   if (url.hostname === "discord.com" && url.pathname === "/api/users/@me/guilds/test-guild/member") {
-    return new Response(JSON.stringify({ roles: ["test-admin"] }), { status: 200 });
+    return new Response(JSON.stringify({ roles: [] }), { status: 200 });
   }
   throw new Error(`Unexpected test outbound request: ${url}`);
 };
@@ -100,7 +199,38 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   const me = await profile.json();
   assert.equal(me.authenticated, true);
   assert.equal(me.username, "Roster User");
-  assert.equal(me.canManageRequests, true);
+  assert.equal(me.avatarUrl, "https://cdn.discordapp.com/avatars/discord-user-id/a_animated.gif?size=64");
+  assert.equal(me.canManageRequests, false);
+
+  const pendingCount = await localFetch(`${baseUrl}/api/loa?view=pending-count`, {
+    headers: { Cookie: sessionCookie },
+  });
+  assert.equal(pendingCount.status, 403);
+
+  const otherRequest = await localFetch(`${baseUrl}/api/loa/${loaRequests[1].id}`, {
+    method: "PATCH",
+    headers: {
+      Cookie: sessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "extend", endDate: dateOffset(14) }),
+  });
+  assert.equal(otherRequest.status, 403);
+
+  const newEndDate = dateOffset(14);
+  const extension = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
+    method: "PATCH",
+    headers: {
+      Cookie: sessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "extend", endDate: newEndDate }),
+  });
+  assert.equal(extension.status, 200);
+  assert.equal(loaRequests[0].end_date, newEndDate);
+  assert.ok(webhookPayloads.some((payload) => payload.embeds[0].title === "LOA EXTENDED"));
 
   const csrfRejected = await localFetch(`${baseUrl}/api/auth/logout`, {
     method: "POST",
@@ -117,4 +247,39 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   });
   assert.equal(logout.status, 200);
   assert.ok(responseCookies(logout).some((value) => value.startsWith("soulcity_session=;") && value.includes("Max-Age=0")));
+});
+
+test("daily LOA cron sends end reminders and restores staff status on expiry", async (t) => {
+  const server = createAppServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  }));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const unauthorized = await localFetch(`${baseUrl}/api/loa/reminders`);
+  assert.equal(unauthorized.status, 401);
+
+  const response = await localFetch(`${baseUrl}/api/loa/reminders`, {
+    headers: { Authorization: "Bearer test-cron-secret" },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    today,
+    remindersSent: 1,
+    automaticallyEnded: 1,
+    endedNotificationsSent: 1,
+    failures: 0,
+  });
+  assert.ok(loaRequests[2].end_reminder_sent_at);
+  assert.equal(loaRequests[3].status, "ended");
+  assert.ok(loaRequests[3].ended_notification_sent_at);
+  assert.ok(loaRequests[3].roster_status_restored_at);
+  assert.equal(rosterMember.status, "Reserve");
+  assert.ok(webhookPayloads.some((payload) => payload.embeds[0].title === "LOA ENDS TOMORROW"));
+  assert.ok(webhookPayloads.some((payload) => payload.embeds[0].title === "LOA ENDED"));
+  const endNotices = webhookPayloads.filter((payload) => (
+    payload.embeds[0].title === "LOA ENDS TOMORROW" || payload.embeds[0].title === "LOA ENDED"
+  ));
+  assert.ok(endNotices.every((payload) => payload.allowed_mentions?.roles?.includes("123456789012345678")));
 });

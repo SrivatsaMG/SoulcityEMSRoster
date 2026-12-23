@@ -13,9 +13,10 @@
     <link rel="icon" type="image/png" href="/assets/saems-seal.png">
     <link rel="apple-touch-icon" href="/assets/saems-seal.png">
     <title>Soulcity EMS RP — Responder Roster</title>
-    <link rel="stylesheet" href="/styles.css?v=10">
+    <link rel="stylesheet" href="/styles.css?v=13">
     <script src="/auth-cleanup.js" defer></script>
-    <script src="/app.js?v=16" defer></script>
+    <script src="/nav-profile.js?v=1" defer></script>
+    <script src="/app.js?v=19" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -29,11 +30,15 @@
           <a class="nav-link active" href="#roster">Roster</a>
           <a class="nav-link" href="/radio.html">Radio guide</a>
           <a class="nav-link" id="access-page-button" href="/access.html" hidden>Access control</a>
-          <a class="nav-link" id="requests-page-button" href="/requests.html" hidden>Staff requests</a>
+          <a class="nav-link" id="requests-page-button" href="/requests.html" hidden>LOA/RESIGN Applications<span class="nav-notification-dot" id="requests-notification-dot" aria-hidden="true" hidden></span></a>
         </nav>
         <div class="topbar-actions">
           <span class="system-status" id="system-status"><i></i><span>Roster online</span></span>
-          <span class="account-name" id="account-name" hidden></span>
+          <span class="account-chip" id="account-profile" hidden>
+            <img class="discord-avatar" data-profile-avatar alt="" hidden>
+            <span class="discord-avatar-fallback" data-profile-fallback aria-hidden="true"></span>
+            <span class="account-name" id="account-name" data-profile-name></span>
+          </span>
           <button class="button button-outline login-button" id="login-button" type="button" disabled>Checking sign-in…</button>
           <button class="button button-outline logout-button" id="logout-button" type="button" hidden>Sign out</button>
           <a class="button button-outline" id="loa-button" href="/loa.html">Apply for LOA</a>
@@ -99,7 +104,7 @@
               <span class="member-count" id="member-count" aria-live="polite">Loading roster…</span>
               <button class="button button-outline" id="loa-admin-button" type="button" hidden>LOA approvals</button>
               <button class="button button-outline column-button" id="column-button" type="button" hidden>Columns</button>
-              <button class="button button-outline preference-button" id="preference-button" type="button" hidden>Ranks & statuses</button>
+              <button class="button button-outline preference-button" id="preference-button" type="button" hidden>Rank structure</button>
               <button class="button button-outline repair-button" id="repair-layout-button" type="button" hidden>Repair layout</button>
               <button class="button button-outline import-button" id="import-button" type="button" hidden>Import Excel / CSV</button>
               <button class="button button-primary add-button" id="add-button" type="button" hidden>＋ Add responder</button>
@@ -220,9 +225,9 @@
             <div id="status-preference-list" class="preference-list"></div>
             <button class="button button-outline" id="add-status-preference" type="button">＋ Add status</button>
           </section>
-          <section>
+          <section class="department-preferences-section">
             <h3>Departments</h3>
-            <p class="column-help">Enter each department’s ranks in promotion order, separated by commas.</p>
+            <p class="column-help">Departments are applied from top to bottom. Set each department’s rank hierarchy from highest to lowest.</p>
             <div id="department-preference-list" class="preference-list"></div>
             <button class="button button-outline" id="add-department-preference" type="button">+ Add department</button>
           </section>

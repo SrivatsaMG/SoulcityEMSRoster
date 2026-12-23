@@ -4,12 +4,15 @@ import {
   buildRosterRepairOrder,
   buildLoaWebhookPayload,
   createAppServer,
+  discordAvatarUrl,
   discordUserId,
+  isCronAuthorized,
   isSheetSyncAuthorized,
   isSuperAdmin,
   memberFromRow,
   memberHasAdminRole,
   memberToRow,
+  mayExtendLoa,
   parseSamsRoster3Rows,
   validateMember,
 } from "../server.mjs";
@@ -56,13 +59,13 @@ test("repairs roster layout using each department's configured rank structure", 
     { id: "chief-medical-officer", name: "Chief Medical Officer", department: "Medical Command", rank: "Chief Medical Officer", rankOrder: 99 },
   ];
   assert.deepEqual(
-    buildRosterRepairOrder(roster, ["EMS", "Medical Command"], {
+    buildRosterRepairOrder(roster, ["Medical Command", "EMS"], {
       EMS: ["Director", "Lieutenant", "EMT"],
       "Medical Command": ["Chief Medical Officer", "Consultant"],
     }),
     {
-      rowOrder: ["director", "emt", "chief-medical-officer", "consultant"],
-      rankGroupOrder: ["Director", "EMT", "Chief Medical Officer", "Consultant"],
+      rowOrder: ["chief-medical-officer", "consultant", "director", "emt"],
+      rankGroupOrder: ["Chief Medical Officer", "Consultant", "Director", "EMT"],
     },
   );
 });
@@ -121,6 +124,18 @@ test("grants full access to the configured super administrator", () => {
   assert.equal(isSuperAdmin({ identities: [{ provider: "discord", id: "another-user" }] }), false);
 });
 
+test("builds Discord avatar URLs only from Discord CDN metadata", () => {
+  const user = {
+    identities: [{ provider: "discord", id: "123456789" }],
+    user_metadata: { avatar_url: "https://cdn.discordapp.com/avatars/123456789/hash.png?size=64" },
+  };
+  assert.equal(discordAvatarUrl(user), "https://cdn.discordapp.com/avatars/123456789/hash.png?size=64");
+  assert.equal(discordAvatarUrl({
+    ...user,
+    user_metadata: { avatar_url: "https://example.com/avatar.png" },
+  }), "");
+});
+
 test("maps roster fields to and from Supabase column names", () => {
   const member = {
     ...validMember,
@@ -135,6 +150,22 @@ test("requires the exact Google Sheet sync secret", () => {
   assert.equal(isSheetSyncAuthorized({ headers: { "x-sheet-sync-secret": "sheet-secret" } }, "sheet-secret"), true);
   assert.equal(isSheetSyncAuthorized({ headers: { "x-sheet-sync-secret": "wrong" } }, "sheet-secret"), false);
   assert.equal(isSheetSyncAuthorized({ headers: {} }, "sheet-secret"), false);
+});
+
+test("validates the Vercel cron bearer secret", () => {
+  assert.equal(isCronAuthorized({ headers: { authorization: "Bearer cron-secret" } }, "cron-secret"), true);
+  assert.equal(isCronAuthorized({ headers: { authorization: "Bearer wrong" } }, "cron-secret"), false);
+  assert.equal(isCronAuthorized({ headers: {} }, "cron-secret"), false);
+  assert.equal(isCronAuthorized({ headers: { authorization: "Bearer cron-secret" } }, ""), false);
+});
+
+test("allows LOA requesters and request managers to extend active approved LOAs", () => {
+  const activeLoa = { request_type: "loa", status: "approved", discord_id: "applicant-id" };
+  assert.equal(mayExtendLoa(activeLoa, "applicant-id", false), true);
+  assert.equal(mayExtendLoa(activeLoa, "manager-id", true), true);
+  assert.equal(mayExtendLoa(activeLoa, "other-id", false), false);
+  assert.equal(mayExtendLoa({ ...activeLoa, status: "ended" }, "applicant-id", false), false);
+  assert.equal(mayExtendLoa({ ...activeLoa, request_type: "resignation" }, "applicant-id", false), false);
 });
 
 test("resignation webhooks contain one date and tag the authenticated approver", () => {
@@ -152,6 +183,40 @@ test("resignation webhooks contain one date and tag the authenticated approver",
   assert.ok(fields.some((field) => field.name === "Approved By" && field.value.includes("<@123456789>")));
   assert.equal(payload.content, "<@123456789> approved this resignation request.");
   assert.deepEqual(payload.allowed_mentions, { parse: ["users"] });
+});
+
+test("LOA approval webhooks tag the approver under Approved By", () => {
+  const payload = buildLoaWebhookPayload({
+    id: "request-2",
+    request_type: "loa",
+    reviewer_name: "Roster Manager",
+    reviewer_discord_id: "123456789",
+  }, "approved", "https://roster.example");
+  assert.ok(payload.embeds[0].fields.some((field) => (
+    field.name === "Approved By" && field.value === "Roster Manager (<@123456789>)"
+  )));
+  assert.equal(payload.content, "<@123456789> approved this loa request.");
+  assert.deepEqual(payload.allowed_mentions, { parse: ["users"] });
+});
+
+test("LOA end reminders tag only configured notification roles", () => {
+  const loa = {
+    id: "request-3",
+    request_type: "loa",
+    applicant_name: "Morgan Hayes",
+    start_date: "2026-12-01",
+    end_date: "2027-01-15",
+  };
+  const roleIds = ["123456789012345678"];
+  const payload = buildLoaWebhookPayload(loa, "ending_tomorrow", "https://roster.example", roleIds);
+  assert.equal(payload.embeds[0].title, "LOA ENDS TOMORROW");
+  assert.equal(payload.content, "<@&123456789012345678> This LOA ends tomorrow.");
+  assert.deepEqual(payload.allowed_mentions, { roles: roleIds });
+
+  const ended = buildLoaWebhookPayload(loa, "ended", "https://roster.example", roleIds);
+  assert.equal(ended.embeds[0].title, "LOA ENDED");
+  assert.equal(ended.content, "<@&123456789012345678> This LOA has ended.");
+  assert.deepEqual(ended.allowed_mentions, { roles: roleIds });
 });
 
 test("LOA extension webhook reports the new and previous end dates", () => {
@@ -200,4 +265,7 @@ test("does not expose Supabase configuration or SDK assets to the browser", asyn
     assert.equal(page.status, 200);
     assert.doesNotMatch(await page.text(), /config\.js|supabase\.js/, `${pagePath} should not load browser auth assets`);
   }
+  const profileScript = await fetch(`${baseUrl}/nav-profile.js?v=1`);
+  assert.equal(profileScript.status, 200);
+  assert.match(profileScript.headers.get("content-type") || "", /javascript/);
 });

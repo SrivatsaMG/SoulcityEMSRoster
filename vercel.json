@@ -5,6 +5,12 @@
       "includeFiles": "data/roster.json"
     }
   },
+  "crons": [
+    {
+      "path": "/api/loa/reminders",
+      "schedule": "0 8 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

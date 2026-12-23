@@ -48,7 +48,21 @@ const SUPER_ADMIN_DISCORD_ID = process.env.SUPER_ADMIN_DISCORD_ID || "1102116373
 const GOOGLE_SHEET_SYNC_URL = process.env.GOOGLE_SHEET_SYNC_URL || "";
 const GOOGLE_SHEET_SYNC_SECRET = process.env.GOOGLE_SHEET_SYNC_SECRET || "";
 const DISCORD_LOA_WEBHOOK_URL = process.env.DISCORD_LOA_WEBHOOK_URL || "";
+const CRON_SECRET = process.env.CRON_SECRET || "";
+const configuredLoaRoleIds = (process.env.DISCORD_LOA_NOTIFY_ROLE_IDS || "")
+  .split(",")
+  .map((roleId) => roleId.trim())
+  .filter(Boolean);
+const validLoaRoleIds = configuredLoaRoleIds.filter((roleId) => /^\d{17,20}$/.test(roleId));
+const uniqueLoaRoleIds = [...new Set(validLoaRoleIds)];
+const DISCORD_LOA_NOTIFY_ROLE_IDS = uniqueLoaRoleIds.slice(0, 50);
 const DISCORD_BOT_TOKEN = process.env.DISCORD_BOT_TOKEN || "";
+if (configuredLoaRoleIds.length !== validLoaRoleIds.length) {
+  console.warn("Invalid DISCORD_LOA_NOTIFY_ROLE_IDS entries were ignored; provide comma-separated Discord role IDs.");
+}
+if (uniqueLoaRoleIds.length > DISCORD_LOA_NOTIFY_ROLE_IDS.length) {
+  console.warn("Only the first 50 DISCORD_LOA_NOTIFY_ROLE_IDS entries will be mentioned.");
+}
 const supabaseAuthEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 const supabaseDatabaseEnabled = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
 const SESSION_COOKIE_NAME = "soulcity_session";
@@ -364,6 +378,34 @@ export function discordUserId(user) {
   if (identityDataId || identity?.id) return identityDataId || identity.id;
   if (user.app_metadata?.provider !== "discord") return "";
   return user.user_metadata?.provider_id || user.user_metadata?.sub || "";
+}
+
+export function discordAvatarUrl(user) {
+  const discordId = discordUserId(user);
+  const metadata = user?.user_metadata;
+  if (!discordId || !metadata || typeof metadata !== "object") return "";
+
+  if (typeof metadata.avatar === "string" && /^[a-zA-Z0-9_]+$/.test(metadata.avatar)) {
+    const format = metadata.avatar.startsWith("a_") ? "gif" : "png";
+    return `https://cdn.discordapp.com/avatars/${encodeURIComponent(discordId)}/${metadata.avatar}.${format}?size=64`;
+  }
+
+  for (const candidate of [metadata.avatar_url, metadata.picture]) {
+    if (typeof candidate !== "string") continue;
+    try {
+      const avatar = new URL(candidate);
+      if (
+        avatar.protocol === "https:"
+        && avatar.hostname === "cdn.discordapp.com"
+        && avatar.pathname.startsWith(`/avatars/${encodeURIComponent(discordId)}/`)
+      ) {
+        return avatar.href;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return "";
 }
 
 export function isSuperAdmin(user, superAdminDiscordId = SUPER_ADMIN_DISCORD_ID) {
@@ -1055,32 +1097,42 @@ async function supabaseLoaRequest(method, filters = {}, body) {
   return text ? JSON.parse(text) : [];
 }
 
-export function buildLoaWebhookPayload(request, event = "", baseUrl = getPublicBaseUrl()) {
+export function buildLoaWebhookPayload(
+  request,
+  event = "",
+  baseUrl = getPublicBaseUrl(),
+  notifyRoleIds = DISCORD_LOA_NOTIFY_ROLE_IDS,
+) {
+  const roleIds = Array.isArray(notifyRoleIds) ? [...new Set(notifyRoleIds)].slice(0, 50) : [];
   const typeName = request.request_type === "resignation" ? "RESIGNATION" : "LOA";
   const eventTitles = {
     approved: `${typeName} APPROVED`,
     rejected: `${typeName} REJECTED`,
     ended: "LOA ENDED",
     extended: "LOA EXTENDED",
+    ending_tomorrow: "LOA ENDS TOMORROW",
   };
   const title = eventTitles[event] || `NEW ${typeName} REQUEST`;
   const color = event === "approved" ? 3066993
     : event === "rejected" ? 15158332
       : event === "ended" ? 9807270
-        : event === "extended" ? 3447003 : 16705372;
-  const requestUrl = event === "approved" || event === "rejected" || event === "ended"
+        : event === "extended" ? 3447003
+          : event === "ending_tomorrow" ? 15105570 : 16705372;
+  const requestUrl = event === "approved" || event === "rejected" || event === "ended" || event === "ending_tomorrow"
     ? `${baseUrl}/loa.html`
     : `${baseUrl}/requests.html?request=${encodeURIComponent(request.id || "")}`;
   const isResignation = request.request_type === "resignation";
   const approvedBy = request.reviewer_discord_id
     ? `${request.reviewer_name || "Administrator"} (<@${request.reviewer_discord_id}>)`
     : request.reviewer_name || "Unknown";
+  const isEndNotice = event === "ended" || event === "ending_tomorrow";
+  const roleMentions = roleIds.map((roleId) => `<@&${roleId}>`).join(" ");
   const fields = [
     { name: "Applicant", value: request.applicant_name || "Unknown", inline: true },
     { name: "Roster role", value: request.applicant_rank || "Not found on roster", inline: true },
     { name: "Discord ID", value: request.discord_id || "Unknown", inline: true },
     { name: "From", value: request.start_date || "Unknown", inline: true },
-    ...(!isResignation ? [{ name: event === "ended" ? "Scheduled to" : "To", value: request.end_date || "Unknown", inline: true }] : []),
+    ...(!isResignation ? [{ name: event === "ended" || event === "ending_tomorrow" ? "End date" : "To", value: request.end_date || "Unknown", inline: true }] : []),
     ...(event === "extended" && request.previous_end_date
       ? [{ name: "Previous end date", value: request.previous_end_date, inline: true }]
       : []),
@@ -1088,7 +1140,7 @@ export function buildLoaWebhookPayload(request, event = "", baseUrl = getPublicB
       ? [{ name: "Ended on", value: request.ended_at.slice(0, 10), inline: true }]
       : []),
     { name: "Reason", value: request.reason || "Not provided", inline: false },
-    ...(event === "approved" && isResignation
+    ...(event === "approved"
       ? [{ name: "Approved By", value: approvedBy, inline: true }]
       : []),
     ...((event === "approved" || event === "rejected")
@@ -1096,12 +1148,17 @@ export function buildLoaWebhookPayload(request, event = "", baseUrl = getPublicB
       : []),
   ];
   return {
-    ...(event === "approved" && isResignation && request.reviewer_discord_id
+    ...(event === "approved" && request.reviewer_discord_id
       ? {
-        content: `<@${request.reviewer_discord_id}> approved this resignation request.`,
+        content: `<@${request.reviewer_discord_id}> approved this ${typeName.toLowerCase()} request.`,
         allowed_mentions: { parse: ["users"] },
       }
-      : {}),
+      : isEndNotice
+        ? {
+          content: `${roleMentions ? `${roleMentions} ` : ""}${event === "ended" ? "This LOA has ended." : "This LOA ends tomorrow."}`,
+          allowed_mentions: { roles: roleIds },
+        }
+        : {}),
     embeds: [{
       title,
       url: requestUrl,
@@ -1113,7 +1170,7 @@ export function buildLoaWebhookPayload(request, event = "", baseUrl = getPublicB
 }
 
 async function sendLoaWebhook(request, event = "") {
-  if (!DISCORD_LOA_WEBHOOK_URL) return;
+  if (!DISCORD_LOA_WEBHOOK_URL) return false;
   try {
     const response = await fetch(DISCORD_LOA_WEBHOOK_URL, {
       method: "POST",
@@ -1121,10 +1178,104 @@ async function sendLoaWebhook(request, event = "") {
       body: JSON.stringify(buildLoaWebhookPayload(request, event)),
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) console.warn(`Discord LOA webhook delivery failed (HTTP ${response.status}).`);
+    if (!response.ok) {
+      console.warn(`Discord LOA webhook delivery failed (HTTP ${response.status}).`);
+      return false;
+    }
+    return true;
   } catch (error) {
     console.warn("Discord LOA webhook delivery failed.", error);
+    return false;
   }
+}
+
+function addUtcDays(date, days) {
+  const result = new Date(`${date}T00:00:00.000Z`);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result.toISOString().slice(0, 10);
+}
+
+async function processLoaReminders() {
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const tomorrow = addUtcDays(today, 1);
+  let remindersSent = 0;
+  let endedNotificationsSent = 0;
+  let automaticallyEnded = 0;
+  let failures = 0;
+
+  const reminderRequests = await supabaseLoaRequest("GET", {
+    request_type: "eq.loa",
+    status: "eq.approved",
+    end_date: `eq.${tomorrow}`,
+    end_reminder_sent_at: "is.null",
+  });
+  for (const loa of reminderRequests) {
+    if (!await sendLoaWebhook(loa, "ending_tomorrow")) {
+      failures += 1;
+      continue;
+    }
+    await supabaseLoaRequest("PATCH", {
+      id: `eq.${loa.id}`,
+      request_type: "eq.loa",
+      status: "eq.approved",
+      end_date: `eq.${tomorrow}`,
+      end_reminder_sent_at: "is.null",
+    }, { end_reminder_sent_at: now.toISOString() });
+    remindersSent += 1;
+  }
+
+  const expiredRequests = await supabaseLoaRequest("GET", {
+    request_type: "eq.loa",
+    status: "eq.approved",
+    end_date: `lte.${today}`,
+  });
+  for (const loa of expiredRequests) {
+    const rows = await supabaseLoaRequest("PATCH", {
+      id: `eq.${loa.id}`,
+      request_type: "eq.loa",
+      status: "eq.approved",
+      end_date: `lte.${today}`,
+    }, {
+      status: "ended",
+      ended_at: now.toISOString(),
+    });
+    if (rows[0]) automaticallyEnded += 1;
+  }
+
+  const endedRequests = await supabaseLoaRequest("GET", {
+    request_type: "eq.loa",
+    status: "eq.ended",
+    ended_notification_sent_at: "is.null",
+  });
+  for (const loa of endedRequests) {
+    if (!loa.roster_status_restored_at) {
+      if (loa.roster_member_id) {
+        await updateRosterMember(loa.roster_member_id, {
+          status: loa.roster_status_before_loa || "Active",
+        });
+      }
+      await supabaseLoaRequest("PATCH", {
+        id: `eq.${loa.id}`,
+        request_type: "eq.loa",
+        status: "eq.ended",
+        roster_status_restored_at: "is.null",
+      }, { roster_status_restored_at: now.toISOString() });
+    }
+    if (!await sendLoaWebhook(loa, "ended")) {
+      failures += 1;
+      continue;
+    }
+    const rows = await supabaseLoaRequest("PATCH", {
+      id: `eq.${loa.id}`,
+      request_type: "eq.loa",
+      status: "eq.ended",
+      ended_notification_sent_at: "is.null",
+    }, { ended_notification_sent_at: now.toISOString() });
+    if (rows[0]) endedNotificationsSent += 1;
+  }
+
+  return { today, remindersSent, automaticallyEnded, endedNotificationsSent, failures };
 }
 
 async function sendLoaDecisionDm(request) {
@@ -1593,6 +1744,23 @@ export function isSheetSyncAuthorized(request, secret = GOOGLE_SHEET_SYNC_SECRET
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
+export function isCronAuthorized(request, secret = CRON_SECRET) {
+  const authorization = request.headers.authorization;
+  const token = typeof authorization === "string"
+    ? authorization.match(/^Bearer\s+(\S+)$/i)?.[1]
+    : "";
+  if (!secret || !token) return false;
+  const expected = Buffer.from(secret);
+  const actual = Buffer.from(token);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+export function mayExtendLoa(request, discordId, canManageRequests) {
+  return request?.request_type === "loa"
+    && request.status === "approved"
+    && (request.discord_id === discordId || canManageRequests);
+}
+
 async function googleSheetRosterRequest(payload) {
   if (!GOOGLE_SHEET_SYNC_URL || !GOOGLE_SHEET_SYNC_SECRET) {
     throw Object.assign(new Error("Google Sheet roster sync is not configured."), { status: 503 });
@@ -1664,6 +1832,26 @@ function isValidDate(value) {
 async function handleApi(request, response, url) {
   if (await handleAuthRequest(request, response, url)) return true;
 
+  if (request.method === "GET" && url.pathname === "/api/loa/reminders") {
+    if (!CRON_SECRET) {
+      throw Object.assign(new Error("LOA reminder cron is not configured."), { status: 503 });
+    }
+    if (!isCronAuthorized(request)) {
+      throw Object.assign(new Error("Unauthorized cron request."), { status: 401 });
+    }
+    if (!DISCORD_LOA_WEBHOOK_URL) {
+      throw Object.assign(new Error("Discord LOA webhook is not configured."), { status: 503 });
+    }
+    const result = await processLoaReminders();
+    if (result.failures) {
+      throw Object.assign(new Error(`LOA reminders had ${result.failures} webhook delivery failure(s).`), {
+        status: 503,
+      });
+    }
+    sendJson(response, 200, result);
+    return true;
+  }
+
   if (url.pathname === "/api/loa" && ["GET", "POST"].includes(request.method)) {
     if (request.method === "POST") {
       const user = await authenticateUser(request);
@@ -1730,6 +1918,17 @@ async function handleApi(request, response, url) {
     const user = await authenticateUser(request);
     if (!user) throw Object.assign(new Error("Sign in with Discord to view LOA requests."), { status: 401 });
     const discordId = discordUserId(user);
+    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request))
+      || await hasPermission(user, "manage_requests", getDiscordProviderToken(request));
+    const superAdmin = isSuperAdmin(user);
+    if (url.searchParams.get("view") === "pending-count") {
+      if (!isAdmin && !superAdmin) {
+        throw Object.assign(new Error("Only request managers can view pending application counts."), { status: 403 });
+      }
+      const rows = await supabaseLoaRequest("GET", { select: "id", status: "eq.pending" });
+      sendJson(response, 200, { count: rows.length });
+      return true;
+    }
     const roster = await loadRoster();
     const rosterMember = roster.find((member) => member.discordId === discordId);
     const profile = {
@@ -1738,9 +1937,6 @@ async function handleApi(request, response, url) {
       rank: rosterMember?.rank || "Not found on roster",
       department: rosterMember?.department || "",
     };
-    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request))
-      || await hasPermission(user, "manage_requests", getDiscordProviderToken(request));
-    const superAdmin = isSuperAdmin(user);
     if (isAdmin || superAdmin) {
       const rows = await supabaseLoaRequest("GET", { order: "created_at.desc" });
       sendJson(response, 200, { requests: rows, profile });
@@ -1784,28 +1980,44 @@ async function handleApi(request, response, url) {
           status: rows[0].roster_status_before_loa || "Active",
         });
       }
-      await sendLoaWebhook(rows[0], "ended");
+      await supabaseLoaRequest("PATCH", {
+        id: `eq.${loaMatch[1]}`,
+        request_type: "eq.loa",
+        status: "eq.ended",
+        roster_status_restored_at: "is.null",
+      }, { roster_status_restored_at: endedAt });
+      if (await sendLoaWebhook(rows[0], "ended")) {
+        await supabaseLoaRequest("PATCH", {
+          id: `eq.${loaMatch[1]}`,
+          request_type: "eq.loa",
+          status: "eq.ended",
+          ended_notification_sent_at: "is.null",
+        }, { ended_notification_sent_at: new Date().toISOString() });
+      }
       sendJson(response, 200, rows[0]);
       return true;
     }
 
-    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request))
-      || await hasPermission(user, "manage_requests", getDiscordProviderToken(request));
-    if (!isAdmin && !isSuperAdmin(user)) {
-      throw Object.assign(new Error("Only roster administrators can approve or reject LOA requests."), { status: 403 });
-    }
     if (payload.action === "extend") {
       if (!isValidDate(payload.endDate)) {
         throw Object.assign(new Error("New end date must use YYYY-MM-DD format."), { status: 400 });
       }
       const currentRows = await supabaseLoaRequest("GET", {
         id: `eq.${loaMatch[1]}`,
-        request_type: "eq.loa",
-        status: "eq.approved",
       });
       const current = currentRows[0];
-      if (!current) {
+      if (!current) throw Object.assign(new Error("LOA request not found."), { status: 404 });
+      if (current.request_type !== "loa" || current.status !== "approved") {
         throw Object.assign(new Error("Only an approved, active LOA can be extended."), { status: 409 });
+      }
+      const isRequester = current.discord_id === actorDiscordId;
+      const isAdmin = !isRequester && (
+        isSuperAdmin(user)
+        || await hasAdminRole(user, getDiscordProviderToken(request))
+        || await hasPermission(user, "manage_requests", getDiscordProviderToken(request))
+      );
+      if (!mayExtendLoa(current, actorDiscordId, isAdmin)) {
+        throw Object.assign(new Error("Only the person who submitted this LOA or a request manager can extend it."), { status: 403 });
       }
       if (payload.endDate <= current.end_date) {
         throw Object.assign(new Error("The new end date must be later than the current end date."), { status: 400 });
@@ -1818,11 +2030,20 @@ async function handleApi(request, response, url) {
         request_type: "eq.loa",
         status: "eq.approved",
         end_date: `eq.${current.end_date}`,
-      }, { end_date: payload.endDate });
+      }, {
+        end_date: payload.endDate,
+        end_reminder_sent_at: null,
+      });
       if (!rows[0]) throw Object.assign(new Error("This LOA has already been updated. Refresh and try again."), { status: 409 });
       await sendLoaWebhook({ ...rows[0], previous_end_date: current.end_date }, "extended");
       sendJson(response, 200, rows[0]);
       return true;
+    }
+
+    const isAdmin = await hasAdminRole(user, getDiscordProviderToken(request))
+      || await hasPermission(user, "manage_requests", getDiscordProviderToken(request));
+    if (!isAdmin && !isSuperAdmin(user)) {
+      throw Object.assign(new Error("Only roster administrators can approve or reject LOA requests."), { status: 403 });
     }
 
     if (!["approved", "rejected"].includes(payload.status)) {
@@ -2113,6 +2334,7 @@ async function handleApi(request, response, url) {
         || user?.user_metadata?.name
         || user?.email
         || "",
+      avatarUrl: user ? discordAvatarUrl(user) : "",
       discordEnabled: supabaseAuthEnabled && Boolean(SESSION_SIGNING_KEY),
       roleCheckEnabled: Boolean(DISCORD_GUILD_ID && DISCORD_ADMIN_ROLE_ID),
       storageBackend: "supabase",
@@ -2313,6 +2535,7 @@ async function serveStatic(response, pathname) {
     "/access.html": ["access.html", "text/html; charset=utf-8"],
     "/access.js": ["access.js", "text/javascript; charset=utf-8"],
     "/auth-cleanup.js": ["auth-cleanup.js", "text/javascript; charset=utf-8"],
+    "/nav-profile.js": ["nav-profile.js", "text/javascript; charset=utf-8"],
     "/styles.css": ["styles.css", "text/css; charset=utf-8"],
     "/app.js": ["app.js", "text/javascript; charset=utf-8"],
     "/assets/soulcity-logo.png": ["assets/soulcity-logo.png", "image/png"],

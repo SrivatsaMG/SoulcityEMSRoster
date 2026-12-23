@@ -47,7 +47,7 @@ function renderRequests(requests) {
       </div>
       <div class="request-review-meta"><span>${isResignation ? "From" : "Away"}: ${escapeHtml(request.start_date)}${isResignation ? "" : ` – ${escapeHtml(request.end_date)}`}</span><span>Submitted ${escapeHtml(new Date(request.created_at).toLocaleString())}</span></div>
       <p>${escapeHtml(request.reason)}</p>
-      ${isResignation && request.status === "approved"
+      ${request.status === "approved"
         ? `<p class="request-decision-note">Approved By: ${escapeHtml(request.reviewer_name || "Administrator")}</p>`
         : ""}
       ${request.status === "pending" ? `<label class="request-note-label">Decision note (optional)<textarea maxlength="500" data-note-for="${escapeHtml(request.id)}"></textarea></label><div class="request-review-actions"><button class="button button-outline" type="button" data-decision="rejected" data-request-id="${escapeHtml(request.id)}">Reject</button><button class="button button-primary" type="button" data-decision="approved" data-request-id="${escapeHtml(request.id)}">Approve</button></div>` : `<p class="request-decision-note">${request.decision_note ? `Decision note: ${escapeHtml(request.decision_note)}` : ""}</p>`}
@@ -60,7 +60,39 @@ function renderRequests(requests) {
 
 async function loadRequests() {
   const result = await api("/api/loa");
-  renderRequests(result.requests || []);
+  const requests = result.requests || [];
+  renderRequests(requests);
+  updatePendingApplicationBadge(requests.filter((request) => request.status === "pending").length);
+}
+
+function updatePendingApplicationBadge(pendingCount) {
+  const dot = document.querySelector("#requests-notification-dot");
+  if (dot) dot.hidden = pendingCount === 0;
+  const activeNav = document.querySelector(".nav-link.active");
+  if (activeNav) {
+    activeNav.title = pendingCount ? `${pendingCount} pending LOA/resignation application${pendingCount === 1 ? "" : "s"}` : "";
+    activeNav.setAttribute("aria-label", pendingCount
+      ? `LOA/RESIGN Applications, ${pendingCount} pending`
+      : "LOA/RESIGN Applications");
+  }
+}
+
+async function refreshPendingApplicationBadge() {
+  const result = await api("/api/loa?view=pending-count");
+  updatePendingApplicationBadge(Number(result.count) || 0);
+}
+
+function startPendingApplicationPolling() {
+  window.setInterval(() => {
+    if (!document.hidden) {
+      refreshPendingApplicationBadge().catch((error) => console.warn("Could not refresh the pending application indicator.", error));
+    }
+  }, 60_000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      refreshPendingApplicationBadge().catch((error) => console.warn("Could not refresh the pending application indicator.", error));
+    }
+  });
 }
 
 document.querySelector("#requests-list").addEventListener("click", async (event) => {
@@ -101,10 +133,11 @@ async function initialize() {
       document.querySelector("#requests-list").innerHTML = '<section class="access-card">Not found.</section>';
       return;
     }
-    document.querySelector("#requests-account").textContent = me.username;
+    renderDiscordProfile("#requests-profile", me);
     await loadRequests();
+    startPendingApplicationPolling();
   } catch (error) {
-    document.querySelector("#requests-list").innerHTML = '<section class="access-card">Unable to load staff requests.</section>';
+    document.querySelector("#requests-list").innerHTML = '<section class="access-card">Unable to load applications.</section>';
     toast(error.message, true);
   }
 }

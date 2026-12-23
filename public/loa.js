@@ -27,6 +27,12 @@ async function api(path, options = {}) {
   return result;
 }
 
+function followingDate(value) {
+  const date = new Date(`${value}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
 async function loadHistory() {
   const result = await api("/api/loa");
   const profile = result.profile || {};
@@ -39,12 +45,14 @@ async function loadHistory() {
         ? `From: ${request.start_date}`
         : `${request.start_date} to ${request.end_date}`)}</span>
       <p>${escapeHtml(request.reason)}</p>
-      ${request.request_type === "resignation" && request.status === "approved"
+      ${request.status === "approved"
         ? `<small>Approved By: ${escapeHtml(request.reviewer_name || "Administrator")}</small>`
         : ""}
       ${request.decision_note ? `<small>${escapeHtml(request.decision_note)}</small>` : ""}
       ${request.request_type === "loa" && request.status === "approved" && request.discord_id === profile.discordId
-        ? `<button class="button button-outline" type="button" data-end-loa="${escapeHtml(request.id)}">End my LOA</button>`
+        ? `<label>Extend LOA to <input type="date" data-extension-date-for="${escapeHtml(request.id)}" min="${escapeHtml(followingDate(request.end_date))}" required></label>
+          <button class="button button-outline" type="button" data-extend-loa="${escapeHtml(request.id)}">Extend my LOA</button>
+          <button class="button button-outline" type="button" data-end-loa="${escapeHtml(request.id)}">End my LOA</button>`
         : ""}
     </article>
   `).join("") || "<p>No LOA requests submitted.</p>";
@@ -68,15 +76,25 @@ document.querySelector("#loa-tab").addEventListener("click", () => selectRequest
 document.querySelector("#resignation-tab").addEventListener("click", () => selectRequest("resignation"));
 
 document.querySelector("#loa-history").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-end-loa]");
-  if (!button || !window.confirm("End this LOA and restore your previous roster status?")) return;
+  const button = event.target.closest("[data-end-loa], [data-extend-loa]");
+  if (!button) return;
+  const isExtension = Boolean(button.dataset.extendLoa);
+  const requestId = button.dataset.extendLoa || button.dataset.endLoa;
+  const endDate = isExtension
+    ? document.querySelector(`[data-extension-date-for="${CSS.escape(requestId)}"]`)?.value
+    : "";
+  if (isExtension && !endDate) {
+    toast("Choose a new LOA end date.", true);
+    return;
+  }
+  if (!isExtension && !window.confirm("End this LOA and restore your previous roster status?")) return;
   button.disabled = true;
   try {
-    await api(`/api/loa/${encodeURIComponent(button.dataset.endLoa)}`, {
+    await api(`/api/loa/${encodeURIComponent(requestId)}`, {
       method: "PATCH",
-      body: JSON.stringify({ action: "end" }),
+      body: JSON.stringify(isExtension ? { action: "extend", endDate } : { action: "end" }),
     });
-    toast("Your LOA has ended.");
+    toast(isExtension ? "Your LOA has been extended." : "Your LOA has ended.");
     await loadHistory();
   } catch (error) {
     button.disabled = false;
@@ -136,7 +154,7 @@ async function initialize() {
       window.location.href = "/";
       return;
     }
-    document.querySelector("#loa-account").textContent = me.username;
+    renderDiscordProfile("#loa-profile-chip", me);
     await loadHistory();
   } catch (error) {
     toast(error.message, true);

@@ -3,6 +3,7 @@ const state = {
   selectedMemberIds: [],
   canEditRoster: false,
   canDeleteRoster: false,
+  canManageRequests: false,
   isSuperAdmin: false,
   permissions: [],
   columnOrder: ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"],
@@ -16,6 +17,7 @@ const state = {
   username: "",
   filters: { query: "", department: "", status: "", shift: "", certification: "" },
 };
+let pendingApplicationsTimer = null;
 
 const rankHierarchy = {
   "Director": 1,
@@ -94,6 +96,36 @@ async function api(url, options = {}) {
   return result;
 }
 
+async function refreshPendingApplicationBadge() {
+  const link = document.querySelector("#requests-page-button");
+  const dot = document.querySelector("#requests-notification-dot");
+  if (!link || !dot || !state.canManageRequests) return;
+  try {
+    const result = await api("/api/loa?view=pending-count");
+    const count = Number(result.count) || 0;
+    dot.hidden = count === 0;
+    link.title = count ? `${count} pending LOA/resignation application${count === 1 ? "" : "s"}` : "";
+    link.setAttribute("aria-label", count
+      ? `LOA/RESIGN Applications, ${count} pending`
+      : "LOA/RESIGN Applications");
+  } catch (error) {
+    console.warn("Could not refresh the pending application indicator.", error);
+  }
+}
+
+function configurePendingApplicationPolling() {
+  if (pendingApplicationsTimer) window.clearInterval(pendingApplicationsTimer);
+  const dot = document.querySelector("#requests-notification-dot");
+  if (!state.canManageRequests) {
+    if (dot) dot.hidden = true;
+    return;
+  }
+  void refreshPendingApplicationBadge();
+  pendingApplicationsTimer = window.setInterval(() => {
+    if (!document.hidden) void refreshPendingApplicationBadge();
+  }, 60_000);
+}
+
 async function loadRoster() {
   elements.errorState.hidden = true;
   elements.emptyState.hidden = true;
@@ -105,12 +137,14 @@ async function loadRoster() {
     state.permissions = user.permissions || [];
     state.canEditRoster = state.isSuperAdmin || state.permissions.includes("edit_roster");
     state.canDeleteRoster = state.isSuperAdmin || state.permissions.includes("delete_roster");
+    state.canManageRequests = Boolean(user.canManageRequests);
     const accessPageButton = document.querySelector("#access-page-button");
     if (accessPageButton) accessPageButton.hidden = !user.isSuperAdmin && !state.permissions.includes("manage_access");
     const requestsPageButton = document.querySelector("#requests-page-button");
-    if (requestsPageButton) requestsPageButton.hidden = !user.isSuperAdmin && !state.permissions.includes("manage_requests");
+    if (requestsPageButton) requestsPageButton.hidden = !state.canManageRequests;
     state.username = user.username;
     renderAuth(user);
+    configurePendingApplicationPolling();
 
     try {
       const layout = await api("/api/roster-layout");
@@ -163,7 +197,6 @@ function renderSummary(summary) {
 function renderAuth(user) {
   const login = document.querySelector("#login-button");
   const logout = document.querySelector("#logout-button");
-  const account = document.querySelector("#account-name");
   const add = document.querySelector("#add-button");
   const importButton = document.querySelector("#import-button");
   const columnButton = document.querySelector("#column-button");
@@ -182,12 +215,9 @@ function renderAuth(user) {
     logout.hidden = !user.authenticated;
     logout.title = user.username ? `Signed in as ${user.username}` : "Sign out";
   }
-  if (account) {
-    account.hidden = !user.authenticated;
-    account.textContent = user.username
-      ? `${state.isSuperAdmin ? "Super admin · " : ""}${user.username}`
-      : "";
-  }
+  renderDiscordProfile("#account-profile", user, user.username
+    ? `${state.isSuperAdmin ? "Super admin · " : ""}${user.username}`
+    : "");
   if (add) add.hidden = !state.canEditRoster;
   if (importButton) importButton.hidden = !state.canEditRoster;
   if (columnButton) columnButton.hidden = !state.isSuperAdmin && !state.permissions.includes("manage_roster_layout");
@@ -842,6 +872,7 @@ function openPreferenceDialog() {
     ? state.ranks.slice().sort((a, b) => Number(a.order) - Number(b.order)).map((rank) => rank.name)
     : ["Director", "Assistant Director", "Operations Lead", "Lieutenant", "Senior Doctor", "Doctor", "Attending", "Senior Paramedic", "Lead Paramedic", "Paramedic", "Resident", "EMT"];
   departmentList.innerHTML = state.departments.map((name, index) => preferenceDepartmentItem(name, index, state.departmentRanks[name]?.length ? state.departmentRanks[name] : defaultRanks)).join("");
+  refreshDepartmentPreferenceOrder();
   document.querySelector("#preference-dialog")?.showModal();
 }
 
@@ -862,13 +893,51 @@ if (addStatusPreference) addStatusPreference.addEventListener("click", () => {
 });
 
 function preferenceDepartmentItem(name, index, ranks = []) {
-  return `<div class="preference-item department-item"><span>${index + 1}</span><input type="text" value="${escapeHtml(name)}" maxlength="100" aria-label="Department name" placeholder="Department"><input type="text" value="${escapeHtml(ranks.join(", "))}" maxlength="1000" aria-label="Rank structure" placeholder="Ranks in order, comma separated"><button type="button" class="column-arrow" data-remove-preference aria-label="Remove department">×</button></div>`;
+  return `<div class="preference-item department-item">
+    <div class="department-item-heading">
+      <span class="department-position">${index + 1}</span>
+      <input type="text" value="${escapeHtml(name)}" maxlength="100" aria-label="Department name" placeholder="Department">
+      <button type="button" class="column-arrow" data-move-department="-1" aria-label="Move department up">↑</button>
+      <button type="button" class="column-arrow" data-move-department="1" aria-label="Move department down">↓</button>
+      <button type="button" class="column-arrow" data-remove-preference aria-label="Remove department">×</button>
+    </div>
+    <div class="department-rank-section">
+      <div class="department-rank-heading"><span>Rank hierarchy <small>Highest rank first</small></span><button type="button" class="button button-outline rank-add-button" data-add-department-rank>+ Add rank</button></div>
+      <div class="department-rank-list">${ranks.map((rank, rankIndex) => preferenceDepartmentRankItem(rank, rankIndex)).join("")}</div>
+    </div>
+  </div>`;
+}
+
+function preferenceDepartmentRankItem(rank, index) {
+  return `<div class="department-rank-item">
+    <span class="department-rank-position">${index + 1}</span>
+    <input type="text" value="${escapeHtml(rank)}" maxlength="100" aria-label="Rank name" placeholder="Rank">
+    <button type="button" class="column-arrow" data-move-department-rank="-1" aria-label="Move rank up">↑</button>
+    <button type="button" class="column-arrow" data-move-department-rank="1" aria-label="Move rank down">↓</button>
+    <button type="button" class="column-arrow" data-remove-department-rank aria-label="Remove rank">×</button>
+  </div>`;
+}
+
+function refreshDepartmentPreferenceOrder() {
+  const departmentItems = [...document.querySelectorAll("#department-preference-list > .department-item")];
+  departmentItems.forEach((item, index) => {
+    item.querySelector(".department-position").textContent = String(index + 1);
+    item.querySelector('[data-move-department="-1"]').disabled = index === 0;
+    item.querySelector('[data-move-department="1"]').disabled = index === departmentItems.length - 1;
+    const rankItems = [...item.querySelectorAll(".department-rank-item")];
+    rankItems.forEach((rankItem, rankIndex) => {
+      rankItem.querySelector(".department-rank-position").textContent = String(rankIndex + 1);
+      rankItem.querySelector('[data-move-department-rank="-1"]').disabled = rankIndex === 0;
+      rankItem.querySelector('[data-move-department-rank="1"]').disabled = rankIndex === rankItems.length - 1;
+    });
+  });
 }
 
 document.querySelector("#add-department-preference")?.addEventListener("click", () => {
   const list = document.querySelector("#department-preference-list");
   const index = list.querySelectorAll(".preference-item").length;
   list.insertAdjacentHTML("beforeend", preferenceDepartmentItem("", index, []));
+  refreshDepartmentPreferenceOrder();
 });
 
 document.querySelector("#preference-form")?.addEventListener("submit", async (event) => {
@@ -885,11 +954,11 @@ document.querySelector("#preference-form")?.addEventListener("submit", async (ev
   const departments = [];
   const departmentRanks = {};
   for (const item of document.querySelectorAll("#department-preference-list .preference-item")) {
-    const inputs = item.querySelectorAll("input");
-    const name = inputs[0].value.trim();
+    const name = item.querySelector(".department-item-heading input").value.trim();
     if (!name) continue;
     departments.push(name);
-    departmentRanks[name] = [...new Set(inputs[1].value.split(",").map((rank) => rank.trim()).filter(Boolean))];
+    departmentRanks[name] = [...new Set([...item.querySelectorAll(".department-rank-item input")]
+      .map((input) => input.value.trim()).filter(Boolean))];
   }
   try {
     await api("/api/preferences", {
@@ -904,15 +973,58 @@ document.querySelector("#preference-form")?.addEventListener("submit", async (ev
     populateMemberPreferences();
     populateFilters();
     renderRoster();
-    showToast("Ranks and statuses saved.");
+    showToast("Rank structure and statuses saved. Use Repair layout to apply the new order.");
   } catch (error) {
     showToast(error.message, true);
   }
 });
 
 document.addEventListener("click", (event) => {
+  const addDepartmentRank = event.target.closest("[data-add-department-rank]");
+  if (addDepartmentRank) {
+    const rankList = addDepartmentRank.closest(".department-item").querySelector(".department-rank-list");
+    const index = rankList.querySelectorAll(".department-rank-item").length;
+    rankList.insertAdjacentHTML("beforeend", preferenceDepartmentRankItem("", index));
+    refreshDepartmentPreferenceOrder();
+    return;
+  }
+  const moveDepartment = event.target.closest("[data-move-department]");
+  if (moveDepartment) {
+    const item = moveDepartment.closest(".department-item");
+    const items = [...item.parentElement.querySelectorAll(":scope > .department-item")];
+    const index = items.indexOf(item);
+    const targetIndex = index + Number(moveDepartment.dataset.moveDepartment);
+    if (targetIndex >= 0 && targetIndex < items.length) {
+      if (targetIndex < index) item.parentElement.insertBefore(item, items[targetIndex]);
+      else item.parentElement.insertBefore(items[targetIndex], item);
+      refreshDepartmentPreferenceOrder();
+    }
+    return;
+  }
+  const moveDepartmentRank = event.target.closest("[data-move-department-rank]");
+  if (moveDepartmentRank) {
+    const item = moveDepartmentRank.closest(".department-rank-item");
+    const items = [...item.parentElement.querySelectorAll(".department-rank-item")];
+    const index = items.indexOf(item);
+    const targetIndex = index + Number(moveDepartmentRank.dataset.moveDepartmentRank);
+    if (targetIndex >= 0 && targetIndex < items.length) {
+      if (targetIndex < index) item.parentElement.insertBefore(item, items[targetIndex]);
+      else item.parentElement.insertBefore(items[targetIndex], item);
+      refreshDepartmentPreferenceOrder();
+    }
+    return;
+  }
+  const removeDepartmentRank = event.target.closest("[data-remove-department-rank]");
+  if (removeDepartmentRank) {
+    removeDepartmentRank.closest(".department-rank-item").remove();
+    refreshDepartmentPreferenceOrder();
+    return;
+  }
   const removeButton = event.target.closest("[data-remove-preference]");
-  if (removeButton) removeButton.closest(".preference-item")?.remove();
+  if (removeButton) {
+    removeButton.closest(".preference-item")?.remove();
+    refreshDepartmentPreferenceOrder();
+  }
 });
 
 function openColumnEditorWithDefault() {
@@ -1001,5 +1113,9 @@ if (oauthError) {
   const cleanUrl = `${window.location.origin}${window.location.pathname}`;
   window.history.replaceState({}, document.title, cleanUrl);
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) void refreshPendingApplicationBadge();
+});
 
 loadRoster();

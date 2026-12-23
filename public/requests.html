@@ -7,10 +7,11 @@
     <meta name="description" content="Review Soulcity EMS leave and resignation requests.">
     <link rel="icon" type="image/png" href="/assets/saems-seal.png">
     <link rel="apple-touch-icon" href="/assets/saems-seal.png">
-    <title>Staff Requests - Soulcity EMS</title>
-    <link rel="stylesheet" href="/styles.css?v=11">
+    <title>LOA/RESIGN Applications - Soulcity EMS</title>
+    <link rel="stylesheet" href="/styles.css?v=13">
     <script src="/auth-cleanup.js" defer></script>
-    <script src="/requests.js?v=2" defer></script>
+    <script src="/nav-profile.js?v=1" defer></script>
+    <script src="/requests.js?v=5" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -20,12 +21,16 @@
           <span class="brand-divider" aria-hidden="true"></span>
           <span class="brand-copy"><strong>EMS</strong><small>PUBLIC SAFETY</small></span>
         </a>
-        <nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/">Roster</a><span class="nav-link active">Staff requests</span></nav>
-        <span id="requests-account" class="account-name"></span>
+        <nav class="main-nav" aria-label="Main navigation"><a class="nav-link" href="/">Roster</a><span class="nav-link active">LOA/RESIGN Applications<span class="nav-notification-dot" id="requests-notification-dot" aria-hidden="true" hidden></span></span></nav>
+        <span class="account-chip" id="requests-profile" hidden>
+          <img class="discord-avatar" data-profile-avatar alt="" hidden>
+          <span class="discord-avatar-fallback" data-profile-fallback aria-hidden="true"></span>
+          <span class="account-name" data-profile-name></span>
+        </span>
       </header>
       <main class="access-page">
         <div class="eyebrow"><span class="eyebrow-line"></span> STAFF MANAGEMENT</div>
-        <h1>LOA and resignation requests</h1>
+        <h1>LOA/RESIGN Applications</h1>
         <p>Review requests submitted by authenticated roster members.</p>
         <div id="requests-list" class="request-review-list" aria-live="polite">Loading requests…</div>
       </main>
