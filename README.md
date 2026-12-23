@@ -1,6 +1,6 @@
 # Soulcity EMS RP roster
 
-A self-hosted Soulcity EMS roster with search, filters, responder profiles, Discord sign-in through Supabase Auth, and a role-restricted admin editor.
+A self-hosted Soulcity EMS roster with search, filters, responder profiles, server-managed Discord sign-in through Supabase Auth, and a role-restricted admin editor.
 
 Roster records, access roles, and permissions are stored in Supabase. The app does not currently provide local JSON fallback storage; configure Supabase credentials for roster and access data.
 
@@ -19,12 +19,12 @@ The local JSON starter roster is fictional; replace it with approved community r
 
 ## Deploy to Vercel
 
-1. Import the GitHub repository into Vercel. The included [`vercel.json`](./vercel.json) builds the Supabase browser SDK into `public/` and routes API requests to a Node.js serverless function.
+1. Import the GitHub repository into Vercel. The included [`vercel.json`](./vercel.json) configures the public assets and routes API requests to a Node.js serverless function.
 2. In **Project Settings → Environment Variables**, add `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DISCORD_GUILD_ID`, and `DISCORD_ADMIN_ROLE_ID`. Use the same values as the local `.env`; keep the service-role key private.
 3. Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor if you have not already created the roster table.
 4. Add your production Vercel domain to Supabase **Authentication → URL Configuration → Redirect URLs**. Set `PUBLIC_BASE_URL` in Vercel only if you need to override the production domain Vercel detects.
 5. Redeploy after setting the environment variables.
-   - Use the **publishable/anon** key for `SUPABASE_ANON_KEY`. Never use `sb_secret_*` or a service-role key in this browser variable.
+   - Use the **publishable/anon** key for `SUPABASE_ANON_KEY`. It remains server-side; never set `sb_secret_*` as the anon key.
 
 Vercel's filesystem is not persistent, so roster reads and edits require the Supabase database configuration above. Without it, the API returns a configuration error instead of attempting to save changes to temporary serverless storage.
 
@@ -33,7 +33,7 @@ Vercel's filesystem is not persistent, so roster reads and edits require the Sup
 1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor.
 2. In **Authentication → Providers → Discord**, enable Discord and enter the Discord application's client ID and secret.
 3. Add Supabase's displayed Discord callback URL to the Discord application's OAuth2 redirect URLs.
-4. In **Authentication → URL Configuration**, allow `http://localhost:3000` for local development and add the production site URL when deploying.
+4. In **Authentication → URL Configuration**, allow `http://localhost:3000/api/auth/callback` for local development and `https://your-domain/api/auth/callback` in production.
 5. Copy `.env.example` to `.env` and set:
    - `SUPABASE_URL`
    - `SUPABASE_ANON_KEY`
@@ -42,11 +42,11 @@ Vercel's filesystem is not persistent, so roster reads and edits require the Sup
    - `DISCORD_ADMIN_ROLE_ID`
 6. Restart the server.
 
-The Discord client credentials belong in the Supabase Auth provider settings. The Supabase service-role key must stay server-side; it is never sent to the browser. The anonymous key is public and is used by Supabase Auth in the browser.
+The Discord client credentials belong in the Supabase Auth provider settings. The Supabase service-role and publishable/anon keys stay server-side and are never sent to the browser. OAuth uses a server-managed PKCE flow and an encrypted, `HttpOnly`, `SameSite=Lax` session cookie; API writes require same-origin requests.
 
 Discord user ID `1102116373703954513` is the built-in super administrator. This account receives edit, delete, role-management, Google Sheet sync, internal-note, and unrestricted permissions. Configure `SUPER_ADMIN_DISCORD_ID` to change this owner if needed.
 
-Anyone can sign in with Discord. Only users with the configured Discord role in the configured server can edit roster records. When role IDs are configured, the app requests Discord's `identify` and `guilds.members.read` scopes and verifies that the provider token belongs to the authenticated Supabase user. Role checks are cached for at most one minute.
+Anyone can sign in with Discord. Only users with the configured Discord role in the configured server can edit roster records. When role IDs are configured, the server requests Discord's `identify` and `guilds.members.read` scopes and verifies that the provider token belongs to the authenticated Supabase user. Role checks are cached for at most one minute.
 
 The table has row-level security enabled and no browser-facing policies. All database reads and writes go through the Node server using the service-role key. Keep actual IDs and keys only in the ignored local `.env`; `.env.example` contains blanks.
 

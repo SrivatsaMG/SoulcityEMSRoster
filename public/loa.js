@@ -1,8 +1,3 @@
-const config = window.SOULCITY_CONFIG || {};
-const supabaseClient = config.url && config.anonKey && window.supabase?.createClient
-  ? window.supabase.createClient(config.url, config.anonKey)
-  : null;
-
 function toast(message, isError = false) {
   const element = document.querySelector("#loa-toast");
   element.textContent = message;
@@ -13,14 +8,10 @@ function toast(message, isError = false) {
 }
 
 async function api(path, options = {}) {
-  let headers = {};
-  if (supabaseClient) {
-    const { data } = await supabaseClient.auth.getSession();
-    if (data.session?.access_token) headers.Authorization = `Bearer ${data.session.access_token}`;
-  }
   const response = await fetch(path, {
     ...options,
-    headers: { "Content-Type": "application/json", ...headers, ...options.headers },
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...options.headers },
   });
   const responseText = await response.text();
   let result = {};

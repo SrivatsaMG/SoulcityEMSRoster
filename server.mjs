@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -49,9 +49,15 @@ const GOOGLE_SHEET_SYNC_URL = process.env.GOOGLE_SHEET_SYNC_URL || "";
 const GOOGLE_SHEET_SYNC_SECRET = process.env.GOOGLE_SHEET_SYNC_SECRET || "";
 const DISCORD_LOA_WEBHOOK_URL = process.env.DISCORD_LOA_WEBHOOK_URL || "";
 const DISCORD_BOT_TOKEN = process.env.DISCORD_BOT_TOKEN || "";
-const supabaseOrigin = SUPABASE_URL ? new URL(SUPABASE_URL).origin : "";
 const supabaseAuthEnabled = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 const supabaseDatabaseEnabled = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
+const SESSION_COOKIE_NAME = "soulcity_session";
+const PKCE_COOKIE_NAME = "soulcity_pkce";
+const SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
+const SESSION_REFRESH_MARGIN_SECONDS = 60;
+const SESSION_SIGNING_KEY = SUPABASE_SERVICE_ROLE_KEY
+  ? createHash("sha256").update("Soulcity EMS session cookie v1\0").update(SUPABASE_SERVICE_ROLE_KEY).digest()
+  : null;
 const adminRoleCache = new Map();
 
 export function memberHasAdminRole(member, roleId) {
@@ -121,18 +127,154 @@ export function validateMember(input, { partial = false } = {}) {
   return result;
 }
 
+function getCookie(request, name) {
+  const header = request.headers.cookie;
+  if (typeof header !== "string") return "";
+  const prefix = `${name}=`;
+  const part = header.split(";").map((item) => item.trim()).find((item) => item.startsWith(prefix));
+  return part ? part.slice(prefix.length) : "";
+}
+
+function appendSetCookie(response, cookie) {
+  const existing = response.getHeader("Set-Cookie");
+  const cookies = Array.isArray(existing) ? existing : existing ? [existing] : [];
+  response.setHeader("Set-Cookie", [...cookies, cookie]);
+}
+
+function cookieAttributes(request, maxAge) {
+  const forwardedProto = request.headers["x-forwarded-proto"];
+  const isSecure = Boolean(process.env.VERCEL)
+    || (typeof forwardedProto === "string" && forwardedProto.split(",")[0].trim() === "https");
+  return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isSecure ? "; Secure" : ""}`;
+}
+
+function encryptCookieValue(value) {
+  if (!SESSION_SIGNING_KEY) {
+    throw Object.assign(new Error("Server-side session signing is not configured."), { status: 503 });
+  }
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", SESSION_SIGNING_KEY, iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
+  return [
+    iv.toString("base64url"),
+    encrypted.toString("base64url"),
+    cipher.getAuthTag().toString("base64url"),
+  ].join(".");
+}
+
+function readEncryptedCookie(request, name) {
+  if (!SESSION_SIGNING_KEY) return null;
+  const value = getCookie(request, name);
+  const [encodedIv, encodedEncrypted, encodedTag] = value.split(".");
+  if (!encodedIv || !encodedEncrypted || !encodedTag) return null;
+  try {
+    const iv = Buffer.from(encodedIv, "base64url");
+    const encrypted = Buffer.from(encodedEncrypted, "base64url");
+    const tag = Buffer.from(encodedTag, "base64url");
+    if (iv.length !== 12 || tag.length !== 16) return null;
+    const decipher = createDecipheriv("aes-256-gcm", SESSION_SIGNING_KEY, iv);
+    decipher.setAuthTag(tag);
+    const plaintext = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
+    return JSON.parse(plaintext);
+  } catch {
+    return null;
+  }
+}
+
+function setEncryptedCookie(response, request, name, value, maxAge) {
+  appendSetCookie(response, `${name}=${encryptCookieValue(value)}; ${cookieAttributes(request, maxAge)}`);
+}
+
+function clearCookie(response, request, name) {
+  appendSetCookie(
+    response,
+    `${name}=; ${cookieAttributes(request, 0)}; Expires=Thu, 01 Jan 1970 00:00:00 GMT`,
+  );
+}
+
+function makeSession(payload, currentSession = null) {
+  if (
+    typeof payload?.access_token !== "string"
+    || typeof payload?.refresh_token !== "string"
+    || !payload.access_token
+    || !payload.refresh_token
+  ) {
+    return null;
+  }
+  const expiresIn = Number(payload.expires_in);
+  const expiresAt = Number(payload.expires_at) || Math.floor(Date.now() / 1000) + (Number.isFinite(expiresIn) ? expiresIn : 3600);
+  return {
+    access_token: payload.access_token,
+    refresh_token: payload.refresh_token,
+    provider_token: typeof payload.provider_token === "string"
+      ? payload.provider_token
+      : currentSession?.provider_token || "",
+    expires_at: expiresAt,
+  };
+}
+
+async function prepareAuthSession(request, response) {
+  request.authSession = null;
+  const encodedCookie = getCookie(request, SESSION_COOKIE_NAME);
+  const session = readEncryptedCookie(request, SESSION_COOKIE_NAME);
+  if (!session) {
+    if (encodedCookie) clearCookie(response, request, SESSION_COOKIE_NAME);
+    return;
+  }
+  if (
+    typeof session.access_token !== "string"
+    || typeof session.refresh_token !== "string"
+    || typeof session.expires_at !== "number"
+  ) {
+    clearCookie(response, request, SESSION_COOKIE_NAME);
+    return;
+  }
+  if (session.expires_at > Math.floor(Date.now() / 1000) + SESSION_REFRESH_MARGIN_SECONDS) {
+    request.authSession = session;
+    return;
+  }
+
+  let refreshResponse;
+  try {
+    refreshResponse = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: session.refresh_token }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (error) {
+    throw Object.assign(new Error("Supabase session refresh is temporarily unavailable."), {
+      status: 503,
+      cause: error,
+    });
+  }
+  if ([400, 401, 403].includes(refreshResponse.status)) {
+    clearCookie(response, request, SESSION_COOKIE_NAME);
+    return;
+  }
+  if (!refreshResponse.ok) {
+    throw Object.assign(new Error(`Supabase session refresh failed (HTTP ${refreshResponse.status}).`), {
+      status: 503,
+    });
+  }
+  const refreshed = makeSession(await refreshResponse.json(), session);
+  if (!refreshed) {
+    throw Object.assign(new Error("Supabase returned an invalid refreshed session."), { status: 503 });
+  }
+  setEncryptedCookie(response, request, SESSION_COOKIE_NAME, refreshed, SESSION_COOKIE_MAX_AGE);
+  request.authSession = refreshed;
+}
+
 function getDiscordProviderToken(request) {
-  const token = request.headers["x-discord-provider-token"];
-  if (token === undefined) return "";
+  const token = request.authSession?.provider_token || "";
   if (typeof token !== "string" || token.length > 8192) {
-    throw Object.assign(new Error("Invalid Discord provider token header."), { status: 400 });
+    throw Object.assign(new Error("Invalid Discord provider token in session."), { status: 401 });
   }
   return token;
 }
 
 async function authenticateUser(request) {
-  const authorization = request.headers.authorization || "";
-  const token = authorization.match(/^Bearer\s+(\S+)$/i)?.[1];
+  const token = request.authSession?.access_token || "";
   if (!token) return null;
   if (token.length > 8192) {
     throw Object.assign(new Error("Invalid Supabase access token."), { status: 401 });
@@ -314,6 +456,116 @@ function sendText(response, status, text) {
     "X-Content-Type-Options": "nosniff",
   });
   response.end(text);
+}
+
+function redirectResponse(response, location, status = 303) {
+  response.writeHead(status, {
+    Location: location,
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  response.end();
+}
+
+function redirectAuthError(response) {
+  redirectResponse(response, "/?auth_error=sign-in-failed");
+}
+
+async function handleAuthRequest(request, response, url) {
+  if (request.method === "GET" && url.pathname === "/api/auth/start") {
+    if (!supabaseAuthEnabled || !SESSION_SIGNING_KEY) {
+      sendJson(response, 503, { error: "Server-side Discord sign-in is not configured." });
+      return true;
+    }
+    const verifier = randomBytes(32).toString("base64url");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const callbackUrl = `${getPublicBaseUrl()}/api/auth/callback`;
+    const authorizeUrl = new URL(`${SUPABASE_URL}/auth/v1/authorize`);
+    authorizeUrl.searchParams.set("provider", "discord");
+    authorizeUrl.searchParams.set("redirect_to", callbackUrl);
+    authorizeUrl.searchParams.set("scopes", DISCORD_GUILD_ID && DISCORD_ADMIN_ROLE_ID
+      ? "identify guilds.members.read"
+      : "identify");
+    authorizeUrl.searchParams.set("code_challenge", challenge);
+    authorizeUrl.searchParams.set("code_challenge_method", "s256");
+    setEncryptedCookie(response, request, PKCE_COOKIE_NAME, { verifier }, 10 * 60);
+    redirectResponse(response, authorizeUrl.toString(), 302);
+    return true;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/auth/callback") {
+    const pkce = readEncryptedCookie(request, PKCE_COOKIE_NAME);
+    clearCookie(response, request, PKCE_COOKIE_NAME);
+    if (url.searchParams.has("error") || !url.searchParams.get("code") || !pkce?.verifier) {
+      redirectAuthError(response);
+      return true;
+    }
+    let tokenResponse;
+    try {
+      tokenResponse = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=pkce`, {
+        method: "POST",
+        headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          auth_code: url.searchParams.get("code"),
+          code_verifier: pkce.verifier,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      console.warn("Supabase OAuth code exchange is temporarily unavailable.", error);
+      redirectAuthError(response);
+      return true;
+    }
+    if (!tokenResponse.ok) {
+      console.warn(`Supabase OAuth code exchange failed (HTTP ${tokenResponse.status}).`);
+      redirectAuthError(response);
+      return true;
+    }
+    let tokenPayload;
+    try {
+      tokenPayload = await tokenResponse.json();
+    } catch (error) {
+      console.warn("Supabase OAuth code exchange returned invalid JSON.", error);
+      redirectAuthError(response);
+      return true;
+    }
+    const session = makeSession(tokenPayload);
+    if (!session) {
+      console.warn("Supabase OAuth code exchange returned an invalid session.");
+      redirectAuthError(response);
+      return true;
+    }
+    setEncryptedCookie(response, request, SESSION_COOKIE_NAME, session, SESSION_COOKIE_MAX_AGE);
+    redirectResponse(response, "/");
+    return true;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/auth/logout") {
+    const session = readEncryptedCookie(request, SESSION_COOKIE_NAME);
+    clearCookie(response, request, SESSION_COOKIE_NAME);
+    clearCookie(response, request, PKCE_COOKIE_NAME);
+    if (session?.access_token) {
+      try {
+        const logoutResponse = await fetch(`${SUPABASE_URL}/auth/v1/logout`, {
+          method: "POST",
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!logoutResponse.ok) {
+          console.warn(`Supabase sign-out failed (HTTP ${logoutResponse.status}); local session was cleared.`);
+        }
+      } catch (error) {
+        console.warn("Supabase sign-out failed; local session was cleared.", error);
+      }
+    }
+    sendJson(response, 200, { ok: true });
+    return true;
+  }
+
+  return false;
 }
 
 async function readJson(request) {
@@ -1365,10 +1617,7 @@ function isValidDate(value) {
 }
 
 async function handleApi(request, response, url) {
-  if (request.method === "GET" && url.pathname === "/api/config") {
-    sendSupabaseConfig(response);
-    return true;
-  }
+  if (await handleAuthRequest(request, response, url)) return true;
 
   if (url.pathname === "/api/loa" && ["GET", "POST"].includes(request.method)) {
     if (request.method === "POST") {
@@ -1824,7 +2073,7 @@ async function handleApi(request, response, url) {
         || user?.user_metadata?.name
         || user?.email
         || "",
-      discordEnabled: supabaseAuthEnabled,
+      discordEnabled: supabaseAuthEnabled && Boolean(SESSION_SIGNING_KEY),
       roleCheckEnabled: Boolean(DISCORD_GUILD_ID && DISCORD_ADMIN_ROLE_ID),
       storageBackend: "supabase",
     });
@@ -2013,41 +2262,7 @@ function getPublicBaseUrl() {
   return `http://localhost:${PORT}`;
 }
 
-export function isBrowserSupabaseKey(key) {
-  if (typeof key !== "string" || key.length === 0 || key.startsWith("sb_secret_")) return false;
-  if (key.startsWith("eyJ")) {
-    try {
-      const payload = JSON.parse(Buffer.from(key.split(".")[1], "base64url").toString("utf8"));
-      if (payload.role === "service_role") return false;
-    } catch {
-      return false;
-    }
-  }
-  return true;
-}
-
-function sendSupabaseConfig(response) {
-  const browserSupabaseKey = isBrowserSupabaseKey(SUPABASE_ANON_KEY) ? SUPABASE_ANON_KEY : "";
-  const config = {
-    url: SUPABASE_URL,
-    anonKey: browserSupabaseKey,
-    redirectUrl: getPublicBaseUrl(),
-    roleCheckEnabled: Boolean(DISCORD_GUILD_ID && DISCORD_ADMIN_ROLE_ID),
-  };
-  response.writeHead(200, {
-    "Content-Type": "text/javascript; charset=utf-8",
-    "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
-  });
-  response.end(`window.SOULCITY_CONFIG = ${JSON.stringify(config)};`);
-}
-
 async function serveStatic(response, pathname) {
-  if (pathname === "/config.js") {
-    sendSupabaseConfig(response);
-    return;
-  }
-
   const files = {
     "/": ["index.html", "text/html; charset=utf-8"],
     "/radio.html": ["radio.html", "text/html; charset=utf-8"],
@@ -2057,9 +2272,9 @@ async function serveStatic(response, pathname) {
     "/requests.js": ["requests.js", "text/javascript; charset=utf-8"],
     "/access.html": ["access.html", "text/html; charset=utf-8"],
     "/access.js": ["access.js", "text/javascript; charset=utf-8"],
+    "/auth-cleanup.js": ["auth-cleanup.js", "text/javascript; charset=utf-8"],
     "/styles.css": ["styles.css", "text/css; charset=utf-8"],
     "/app.js": ["app.js", "text/javascript; charset=utf-8"],
-    "/supabase.js": ["supabase.js", "text/javascript; charset=utf-8"],
     "/assets/soulcity-logo.png": ["assets/soulcity-logo.png", "image/png"],
     "/assets/saems-seal.png": ["assets/saems-seal.png", "image/png"],
     "/assets/medical-star.png": ["assets/medical-star.png", "image/png"],
@@ -2070,15 +2285,7 @@ async function serveStatic(response, pathname) {
     return;
   }
   try {
-    let contents;
-    try {
-      contents = await readFile(path.join(PUBLIC_DIR, entry[0]));
-    } catch (error) {
-      if (pathname !== "/supabase.js" || error.code !== "ENOENT") throw error;
-      contents = await readFile(
-        path.join(ROOT, "node_modules", "@supabase", "supabase-js", "dist", "umd", "supabase.js"),
-      );
-    }
+    const contents = await readFile(path.join(PUBLIC_DIR, entry[0]));
     response.writeHead(200, {
       "Content-Type": entry[1],
       "Cache-Control": pathname === "/" ? "no-cache" : "public, max-age=300",
@@ -2095,10 +2302,9 @@ async function serveStatic(response, pathname) {
 }
 
 export async function handleRequest(request, response) {
-  const connectSources = ["'self'", supabaseOrigin, "https://discord.com"].filter(Boolean).join(" ");
   response.setHeader(
     "Content-Security-Policy",
-    `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ${connectSources}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`,
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
   );
   response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   response.setHeader("X-Frame-Options", "DENY");
@@ -2106,6 +2312,13 @@ export async function handleRequest(request, response) {
   try {
     const url = new URL(request.url, `http://${request.headers.host || "localhost"}`);
     if (url.pathname.startsWith("/api/")) {
+      if (!url.pathname.startsWith("/api/auth/")) await prepareAuthSession(request, response);
+      if (
+        !["GET", "HEAD", "OPTIONS"].includes(request.method)
+        && url.pathname !== "/api/sheet-sync"
+      ) {
+        requireSameOrigin(request);
+      }
       if (!(await handleApi(request, response, url))) sendJson(response, 404, { error: "API route not found." });
       return;
     }

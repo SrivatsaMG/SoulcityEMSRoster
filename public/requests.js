@@ -1,8 +1,3 @@
-const config = window.SOULCITY_CONFIG || {};
-const supabaseClient = config.url && config.anonKey && window.supabase?.createClient
-  ? window.supabase.createClient(config.url, config.anonKey)
-  : null;
-
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -26,11 +21,7 @@ function followingDate(value) {
 
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...options.headers };
-  if (supabaseClient) {
-    const { data } = await supabaseClient.auth.getSession();
-    if (data.session?.access_token) headers.Authorization = `Bearer ${data.session.access_token}`;
-  }
-  const response = await fetch(path, { ...options, headers });
+  const response = await fetch(path, { ...options, credentials: "same-origin", headers });
   const text = await response.text();
   let result = {};
   if (text) {

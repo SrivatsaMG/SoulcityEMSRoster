@@ -4,7 +4,6 @@ import {
   buildLoaWebhookPayload,
   createAppServer,
   discordUserId,
-  isBrowserSupabaseKey,
   isSheetSyncAuthorized,
   isSuperAdmin,
   memberFromRow,
@@ -112,12 +111,6 @@ test("maps roster fields to and from Supabase column names", () => {
   assert.deepEqual(memberFromRow(memberToRow(member)), member);
 });
 
-test("rejects secret Supabase keys for browser configuration", () => {
-  assert.equal(isBrowserSupabaseKey("sb_secret_do-not-expose"), false);
-  assert.equal(isBrowserSupabaseKey("sb_publishable_safe-for-browser"), true);
-  assert.equal(isBrowserSupabaseKey(""), false);
-});
-
 test("requires the exact Google Sheet sync secret", () => {
   assert.equal(isSheetSyncAuthorized({ headers: { "x-sheet-sync-secret": "sheet-secret" } }, "sheet-secret"), true);
   assert.equal(isSheetSyncAuthorized({ headers: { "x-sheet-sync-secret": "wrong" } }, "sheet-secret"), false);
@@ -169,7 +162,7 @@ test("binds Discord role checks to the Supabase user's Discord identity", () => 
   assert.equal(discordUserId({ app_metadata: { provider: "google" }, user_metadata: { sub: "wrong-user" } }), "");
 });
 
-test("serves runtime Supabase configuration through the serverless API route", async (t) => {
+test("does not expose Supabase configuration or SDK assets to the browser", async (t) => {
   const server = createAppServer();
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve, reject) => {
@@ -177,8 +170,14 @@ test("serves runtime Supabase configuration through the serverless API route", a
   }));
 
   const address = server.address();
-  const response = await fetch(`http://127.0.0.1:${address.port}/api/config`);
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type"), /text\/javascript/);
-  assert.match(await response.text(), /^window\.SOULCITY_CONFIG = \{.*\};$/);
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+  for (const path of ["/config.js", "/api/config", "/supabase.js"]) {
+    const response = await fetch(`${baseUrl}${path}`);
+    assert.equal(response.status, 404, `${path} should not be exposed`);
+  }
+  for (const pagePath of ["/", "/access.html", "/loa.html", "/requests.html", "/radio.html"]) {
+    const page = await fetch(`${baseUrl}${pagePath}`);
+    assert.equal(page.status, 200);
+    assert.doesNotMatch(await page.text(), /config\.js|supabase\.js/, `${pagePath} should not load browser auth assets`);
+  }
 });
