@@ -39,6 +39,22 @@ const RANK_HIERARCHY = Object.freeze({
   "Resident": 11,
   "EMT": 12,
 });
+const DEFAULT_ROSTER_RANKS = [
+  { name: "Director", order: 1 }, { name: "Assistant Director", order: 2 },
+  { name: "Operations Lead", order: 3 }, { name: "Lieutenant", order: 4 },
+  { name: "Senior Doctor", order: 5 }, { name: "Doctor", order: 6 },
+  { name: "Attending", order: 7 }, { name: "Senior Paramedic", order: 8 },
+  { name: "Lead Paramedic", order: 9 }, { name: "Paramedic", order: 10 },
+  { name: "Resident", order: 11 }, { name: "EMT", order: 12 },
+];
+const DEFAULT_ROSTER_STATUSES = [
+  { name: "Active", color: "#ffffff", textColor: "#0b0e1c" },
+  { name: "Suspended", color: "#962318", textColor: "#ffffff" },
+  { name: "LOA", color: "#111111", textColor: "#ffffff" },
+  { name: "Inactive", color: "#ead6df", textColor: "#111111" },
+  { name: "Vacant", color: "#ffffff", textColor: "#111111" },
+  { name: "Spc. Course", color: "#d8f4e4", textColor: "#111111" },
+];
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || "";
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
@@ -1279,7 +1295,11 @@ const rosterChangeFields = [
 ];
 
 function rosterLogValue(value) {
-  const text = Array.isArray(value) ? value.join(", ") : String(value ?? "");
+  const text = Array.isArray(value)
+    ? value.map(rosterLogValue).join(", ")
+    : value && typeof value === "object"
+      ? Object.entries(value).map(([key, entry]) => `${key}: ${rosterLogValue(entry)}`).join("; ")
+      : String(value ?? "");
   return text.replace(/[\r\n]+/g, " ").trim() || "(empty)";
 }
 
@@ -1299,17 +1319,29 @@ export function buildRosterChangeWebhookPayloads(changes, { actor = null, source
   for (const change of changes) {
     const member = change.after || change.before || {};
     const action = change.action || "Updated";
-    const memberName = rosterLogValue(member.name || "Unnamed member");
-    const memberId = rosterLogValue(member.id || "Unknown ID").slice(0, 40);
-    for (const [key, label] of rosterChangeFields) {
-      const beforeExists = Boolean(change.before) && Object.hasOwn(change.before, key);
-      const afterExists = Boolean(change.after) && Object.hasOwn(change.after, key);
-      if (beforeExists && afterExists && rosterValuesEqual(change.before[key], change.after[key])) continue;
+    const memberName = rosterLogValue(change.subject || member.name || "Unnamed member");
+    const memberId = rosterLogValue(change.subjectId || member.id || "Unknown ID").slice(0, 40);
+    const changesToLog = change.fields
+      ? change.fields.map((field) => ({
+        ...field,
+        beforeExists: Object.hasOwn(field, "before"),
+        afterExists: Object.hasOwn(field, "after"),
+      }))
+      : rosterChangeFields.map(([key, label]) => ({
+        label,
+        before: change.before?.[key],
+        after: change.after?.[key],
+        beforeExists: Boolean(change.before) && Object.hasOwn(change.before, key),
+        afterExists: Boolean(change.after) && Object.hasOwn(change.after, key),
+      }));
+    for (const item of changesToLog) {
+      const { label, before, after, beforeExists, afterExists } = item;
+      if (beforeExists && afterExists && rosterValuesEqual(before, after)) continue;
       if (!beforeExists && !afterExists) continue;
 
       const fieldName = `${action}: ${memberName} [${memberId}] - ${label}`;
-      const beforeValue = beforeExists ? rosterLogValue(change.before[key]) : null;
-      const afterValue = afterExists ? rosterLogValue(change.after[key]) : null;
+      const beforeValue = beforeExists ? rosterLogValue(before) : null;
+      const afterValue = afterExists ? rosterLogValue(after) : null;
       const value = beforeExists && afterExists
         ? `Before: ${beforeValue}\nAfter: ${afterValue}`
         : beforeExists ? `Before: ${beforeValue}` : `After: ${afterValue}`;
@@ -2596,29 +2628,15 @@ async function handleApi(request, response, url) {
 
   if (url.pathname === "/api/preferences" && ["GET", "PUT"].includes(request.method)) {
     if (request.method === "GET") {
-      const ranks = await loadSitePreference("roster_ranks", [
-        { name: "Director", order: 1 }, { name: "Assistant Director", order: 2 },
-        { name: "Operations Lead", order: 3 }, { name: "Lieutenant", order: 4 },
-        { name: "Senior Doctor", order: 5 }, { name: "Doctor", order: 6 },
-        { name: "Attending", order: 7 }, { name: "Senior Paramedic", order: 8 },
-        { name: "Lead Paramedic", order: 9 }, { name: "Paramedic", order: 10 },
-        { name: "Resident", order: 11 }, { name: "EMT", order: 12 },
-      ]);
-      const statuses = await loadSitePreference("roster_statuses", [
-        { name: "Active", color: "#ffffff", textColor: "#0b0e1c" },
-        { name: "Suspended", color: "#962318", textColor: "#ffffff" },
-        { name: "LOA", color: "#111111", textColor: "#ffffff" },
-        { name: "Inactive", color: "#ead6df", textColor: "#111111" },
-        { name: "Vacant", color: "#ffffff", textColor: "#111111" },
-        { name: "Spc. Course", color: "#d8f4e4", textColor: "#111111" },
-      ]);
+      const ranks = await loadSitePreference("roster_ranks", DEFAULT_ROSTER_RANKS);
+      const statuses = await loadSitePreference("roster_statuses", DEFAULT_ROSTER_STATUSES);
       const departments = await loadSitePreference("roster_departments", ["EMS", "Medical Command"]);
       const departmentRanks = await loadSitePreference("roster_department_ranks", {});
       sendJson(response, 200, { ranks, statuses, departments, departmentRanks });
       return true;
     }
     requireSameOrigin(request);
-    await requirePermission(request, "manage_roster_layout");
+    const actor = await requirePermission(request, "manage_roster_layout");
     const payload = await readJson(request);
     if (!Array.isArray(payload.ranks) || !Array.isArray(payload.statuses) || !Array.isArray(payload.departments)
       || !payload.departmentRanks || typeof payload.departmentRanks !== "object" || Array.isArray(payload.departmentRanks)) {
@@ -2638,10 +2656,27 @@ async function handleApi(request, response, url) {
     if (Object.values(departmentRanks).some((ranksForDepartment) => !ranksForDepartment.length)) {
       throw Object.assign(new Error("Add a rank structure for every department before saving."), { status: 400 });
     }
+    const before = {
+      ranks: await loadSitePreference("roster_ranks", DEFAULT_ROSTER_RANKS),
+      statuses: await loadSitePreference("roster_statuses", DEFAULT_ROSTER_STATUSES),
+      departments: await loadSitePreference("roster_departments", ["EMS", "Medical Command"]),
+      departmentRanks: await loadSitePreference("roster_department_ranks", {}),
+    };
     await saveSitePreference("roster_ranks", payload.ranks);
     await saveSitePreference("roster_statuses", payload.statuses);
     await saveSitePreference("roster_departments", departments);
     await saveSitePreference("roster_department_ranks", departmentRanks);
+    await sendRosterChangeWebhook([{
+      action: "Updated",
+      subject: "Roster preferences",
+      subjectId: "configuration",
+      fields: [
+        { label: "Rank options", before: before.ranks, after: payload.ranks },
+        { label: "Status options", before: before.statuses, after: payload.statuses },
+        { label: "Departments", before: before.departments, after: departments },
+        { label: "Ranks by department", before: before.departmentRanks, after: departmentRanks },
+      ],
+    }], { actor, source: "Roster configuration updated" });
     sendJson(response, 200, { ok: true });
     return true;
   }
@@ -2746,7 +2781,8 @@ async function handleApi(request, response, url) {
 
   if (url.pathname === "/api/roster-layout" && request.method === "PUT") {
     requireSameOrigin(request);
-    await requirePermission(request, "manage_roster_layout");
+    const actor = await requirePermission(request, "manage_roster_layout");
+    const before = await loadRosterLayout();
     const layout = await readJson(request);
     const allowed = new Set(["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"]);
     if (!Array.isArray(layout.columnOrder) || layout.columnOrder.some((key) => !allowed.has(key))) {
@@ -2769,12 +2805,28 @@ async function handleApi(request, response, url) {
       const departmentRanks = await loadSitePreference("roster_department_ranks", {});
       ({ rowOrder, rankGroupOrder } = buildRosterRepairOrder(roster, departments, departmentRanks));
     }
-    await saveRosterLayout({
+    const after = {
       columnOrder: [...new Set(layout.columnOrder)],
       hiddenColumns: [...new Set(layout.hiddenColumns)],
       rowOrder,
       rankGroupOrder,
-    });
+    };
+    await saveRosterLayout(after);
+    const roster = await loadRoster();
+    const memberNameById = new Map(roster.map((member) => [member.id, member.name]));
+    const readableOrder = (order) => (Array.isArray(order) ? order : [])
+      .map((id) => memberNameById.get(id) || id);
+    await sendRosterChangeWebhook([{
+      action: "Updated",
+      subject: "Roster display layout",
+      subjectId: "layout",
+      fields: [
+        { label: "Displayed columns", before: before.columnOrder, after: after.columnOrder },
+        { label: "Hidden columns", before: before.hiddenColumns, after: after.hiddenColumns },
+        { label: "Member order", before: readableOrder(before.rowOrder), after: readableOrder(after.rowOrder) },
+        { label: "Rank group order", before: before.rankGroupOrder, after: after.rankGroupOrder },
+      ],
+    }], { actor, source: "Roster display layout updated" });
     sendJson(response, 200, { ok: true, rowOrder, rankGroupOrder });
     return true;
   }

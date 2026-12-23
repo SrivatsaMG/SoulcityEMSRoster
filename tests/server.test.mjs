@@ -93,6 +93,20 @@ test("builds readable roster change logs with actor and before/after values", ()
   assert.deepEqual(payload.allowed_mentions, { parse: [] });
 });
 
+test("builds readable roster configuration and layout change logs", () => {
+  const [payload] = buildRosterChangeWebhookPayloads([{
+    action: "Updated",
+    subject: "Roster display layout",
+    subjectId: "layout",
+    fields: [
+      { label: "Member order", before: ["Morgan Hayes"], after: ["Morgan Hayes", "Alex Smith"] },
+    ],
+  }], { source: "Roster display layout updated" });
+  assert.match(payload.embeds[0].description, /Roster display layout updated/);
+  assert.equal(payload.embeds[0].fields[0].name, "Updated: Roster display layout [layout] - Member order");
+  assert.equal(payload.embeds[0].fields[0].value, "Before: Morgan Hayes\nAfter: Morgan Hayes, Alex Smith");
+});
+
 test("accepts departments configured outside the default list", () => {
   const member = validateMember({ ...validMember, department: "Fire & Rescue" });
   assert.equal(member.department, "Fire & Rescue");
