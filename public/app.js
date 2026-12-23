@@ -132,7 +132,12 @@ async function loadRoster() {
   document.querySelector("#system-status").classList.remove("offline");
   document.querySelector("#system-status span").textContent = "Roster online";
   try {
-    const user = await api("/api/me");
+    const [user, layout, preferences, roster] = await Promise.all([
+      api("/api/me"),
+      api("/api/roster-layout").catch(() => null),
+      api("/api/preferences").catch(() => null),
+      api("/api/roster"),
+    ]);
     state.isSuperAdmin = user.isSuperAdmin;
     state.permissions = user.permissions || [];
     state.canEditRoster = state.isSuperAdmin || state.permissions.includes("edit_roster");
@@ -146,33 +151,22 @@ async function loadRoster() {
     renderAuth(user);
     configurePendingApplicationPolling();
 
-    try {
-      const layout = await api("/api/roster-layout");
+    if (layout) {
       if (Array.isArray(layout.columnOrder)) state.columnOrder = layout.columnOrder;
       if (Array.isArray(layout.hiddenColumns)) state.hiddenColumns = layout.hiddenColumns;
       if (Array.isArray(layout.rowOrder)) state.rowOrder = layout.rowOrder;
       if (Array.isArray(layout.rankGroupOrder)) state.rankGroupOrder = layout.rankGroupOrder;
-    } catch {
+    } else {
       state.columnOrder = ["number", "name", "department", "rank", "assignment", "unitId", "shift", "status", "certifications"];
       state.hiddenColumns = [];
       state.rowOrder = [];
       state.rankGroupOrder = [];
     }
 
-    try {
-      const preferences = await api("/api/preferences");
-      state.ranks = preferences.ranks || [];
-      state.statuses = preferences.statuses || [];
-      state.departments = preferences.departments || ["EMS", "Medical Command"];
-      state.departmentRanks = preferences.departmentRanks || {};
-    } catch {
-      state.ranks = [];
-      state.statuses = [];
-      state.departments = ["EMS", "Medical Command"];
-      state.departmentRanks = {};
-    }
-
-    const roster = await api("/api/roster");
+    state.ranks = preferences?.ranks || [];
+    state.statuses = preferences?.statuses || [];
+    state.departments = preferences?.departments || ["EMS", "Medical Command"];
+    state.departmentRanks = preferences?.departmentRanks || {};
     state.members = roster.members;
     renderSummary(roster.summary);
     populateFilters();

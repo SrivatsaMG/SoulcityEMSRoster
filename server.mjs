@@ -441,8 +441,7 @@ async function hasPermission(user, permission, providerToken = "") {
   if (isSuperAdmin(user)) return true;
   const discordId = discordUserId(user);
   if (!discordId) return false;
-  const entries = await loadAccessEntries();
-  const entry = entries.find((item) => item.discordId === discordId);
+  const entry = await loadAccessEntry(discordId);
   if (entry?.permissions?.[permission]) return true;
   if (entry?.roleIds?.length) {
     const roles = await loadRoles();
@@ -1082,6 +1081,11 @@ async function loadAccessEntries() {
     return rows.map(accessRowToEntry);
   }
   throw Object.assign(new Error("Supabase database is required to store access permissions."), { status: 503 });
+}
+
+async function loadAccessEntry(discordId) {
+  const rows = await supabaseAccessRequest("GET", { discord_id: `eq.${discordId}` });
+  return rows[0] ? accessRowToEntry(rows[0]) : null;
 }
 
 async function saveAccessEntries(entries) {
@@ -2647,15 +2651,28 @@ async function handleApi(request, response, url) {
 
   if (request.method === "GET" && url.pathname === "/api/me") {
     const user = await authenticateUser(request);
-    const roleAdmin = await hasAdminRole(user, getDiscordProviderToken(request));
+    const providerToken = getDiscordProviderToken(request);
     const superAdmin = isSuperAdmin(user);
-    let permissions = [];
+    const userDiscordId = discordUserId(user);
+    const [roleAdmin, accessEntry] = await Promise.all([
+      hasAdminRole(user, providerToken),
+      user && !superAdmin && userDiscordId ? loadAccessEntry(userDiscordId) : Promise.resolve(null),
+    ]);
+    let permissions;
     if (superAdmin) {
       permissions = [...ACCESS_PERMISSION_KEYS, "all"];
     } else {
-      for (const permission of ACCESS_PERMISSION_KEYS) {
-        if (await hasPermission(user, permission, getDiscordProviderToken(request))) permissions.push(permission);
-      }
+      const assignedRoles = accessEntry?.roleIds?.length ? await loadRoles() : [];
+      permissions = ACCESS_PERMISSION_KEYS.filter((permission) => (
+        Boolean(accessEntry?.permissions?.[permission])
+        || assignedRoles.some((role) => (
+          accessEntry.roleIds.includes(role.id) && Boolean(role.permissions?.[permission])
+        ))
+        || (
+          roleAdmin
+          && ["edit_roster", "delete_roster", "view_internal_notes"].includes(permission)
+        )
+      ));
     }
     const isAdmin = superAdmin
       || roleAdmin

@@ -139,6 +139,10 @@ globalThis.fetch = async (input, options = {}) => {
     }), { status: 200 });
   }
   if (url.hostname === "supabase.test" && url.pathname === "/rest/v1/access_permissions") {
+    const discordFilter = url.searchParams.get("discord_id");
+    if (discordFilter && discordFilter !== "eq.manager-discord-id") {
+      return new Response("[]", { status: 200 });
+    }
     return new Response(JSON.stringify([{
       discord_id: "manager-discord-id",
       display_name: "Roster Manager",
