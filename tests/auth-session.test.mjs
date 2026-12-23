@@ -515,8 +515,11 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
     body: JSON.stringify({ action: "reinitiate_resignation" }),
   });
   assert.equal(reinitiation.status, 200);
-  assert.equal((await reinitiation.json()).status, "reinitiated");
+  const reinitiatedRow = await reinitiation.json();
+  assert.equal(reinitiatedRow.status, "reinitiated");
+  assert.equal(reinitiatedRow.webhookSent, true);
   assert.equal(rosterMember.status, "Reserve");
+  assert.ok(webhookPayloads.some((payload) => payload.embeds[0].title === "RESIGNATION REINITIATED"));
   const alreadyReinitiated = await localFetch(`${baseUrl}/api/loa/${firstResignationRow.id}`, {
     method: "PATCH",
     headers: {
@@ -527,7 +530,9 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
     body: JSON.stringify({ action: "reinitiate_resignation" }),
   });
   assert.equal(alreadyReinitiated.status, 200);
-  assert.equal((await alreadyReinitiated.json()).status, "reinitiated");
+  const alreadyReinitiatedRow = await alreadyReinitiated.json();
+  assert.equal(alreadyReinitiatedRow.status, "reinitiated");
+  assert.equal(alreadyReinitiatedRow.webhookSent, null);
   const secondResignation = await submitApplication(resignationPayload);
   assert.equal(secondResignation.status, 201);
   const secondResignationRow = await secondResignation.json();

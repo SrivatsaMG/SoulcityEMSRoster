@@ -1142,12 +1142,14 @@ export function buildLoaWebhookPayload(
     extension_requested: "LOA EXTENSION REQUESTED",
     extension_approved: "LOA EXTENSION APPROVED",
     extension_rejected: "LOA EXTENSION REJECTED",
+    reinitiated: "RESIGNATION REINITIATED",
   };
   const title = eventTitles[event] || `NEW ${typeName} REQUEST`;
   const color = event === "approved" ? 3066993
     : event === "rejected" ? 15158332
       : event === "ended" ? 9807270
         : event === "extended" ? 3447003
+          : event === "reinitiated" ? 3447003
           : event === "extension_approved" ? 3066993
             : event === "extension_rejected" ? 15158332
               : event === "ending_tomorrow" ? 15105570 : 16705372;
@@ -1189,6 +1191,15 @@ export function buildLoaWebhookPayload(
     ...(event === "ended" && request.ended_at
       ? [{ name: "Ended on", value: request.ended_at.slice(0, 10), inline: true }]
       : []),
+    ...(event === "reinitiated"
+      ? [{
+        name: "Reinitiated By",
+        value: request.reinitiated_by_discord_id
+          ? `${request.reinitiated_by_name || "Request manager"} (<@${request.reinitiated_by_discord_id}>)`
+          : request.reinitiated_by_name || "Request manager",
+        inline: true,
+      }]
+      : []),
     { name: "Reason", value: request.reason || "Not provided", inline: false },
     ...((event === "extension_requested" || isExtensionDecision)
       ? [{ name: "Extension reason", value: request.extension_reason || "Not provided", inline: false }]
@@ -1225,6 +1236,11 @@ export function buildLoaWebhookPayload(
         content: `<@${request.reviewer_discord_id}> approved this ${typeName.toLowerCase()} request.`,
         allowed_mentions: { parse: ["users"] },
       }
+      : event === "reinitiated" && request.reinitiated_by_discord_id
+        ? {
+          content: `<@${request.reinitiated_by_discord_id}> reinitiated this resignation request. The applicant may submit a new resignation.`,
+          allowed_mentions: { parse: ["users"] },
+        }
       : isEndNotice
         ? {
           content: `${roleMentions ? `${roleMentions} ` : ""}${event === "ended" ? "This LOA has ended." : "This LOA ends tomorrow."}`,
@@ -2186,7 +2202,17 @@ async function handleApi(request, response, url) {
           });
         }
       }
-      sendJson(response, 200, rows[0]);
+      const webhookSent = current.status === "reinitiated"
+        ? null
+        : await sendLoaWebhook({
+          ...rows[0],
+          reinitiated_by_discord_id: actorDiscordId,
+          reinitiated_by_name: user.user_metadata?.global_name
+            || user.user_metadata?.name
+            || user.user_metadata?.full_name
+            || "Request manager",
+        }, "reinitiated");
+      sendJson(response, 200, { ...rows[0], webhookSent });
       return true;
     }
 

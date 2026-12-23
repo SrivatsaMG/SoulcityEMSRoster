@@ -185,6 +185,22 @@ test("resignation webhooks contain one date and tag the authenticated approver",
   assert.deepEqual(payload.allowed_mentions, { parse: ["users"] });
 });
 
+test("reinitiated resignation webhooks identify the request manager", () => {
+  const payload = buildLoaWebhookPayload({
+    id: "request-1",
+    request_type: "resignation",
+    start_date: "2026-12-30",
+    reinitiated_by_name: "Roster Manager",
+    reinitiated_by_discord_id: "123456789",
+  }, "reinitiated", "https://roster.example");
+  assert.equal(payload.embeds[0].title, "RESIGNATION REINITIATED");
+  assert.ok(payload.embeds[0].fields.some((field) => (
+    field.name === "Reinitiated By" && field.value === "Roster Manager (<@123456789>)"
+  )));
+  assert.equal(payload.content, "<@123456789> reinitiated this resignation request. The applicant may submit a new resignation.");
+  assert.deepEqual(payload.allowed_mentions, { parse: ["users"] });
+});
+
 test("LOA approval webhooks tag the approver under Approved By", () => {
   const payload = buildLoaWebhookPayload({
     id: "request-2",

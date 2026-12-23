@@ -175,7 +175,11 @@ document.querySelector("#requests-list").addEventListener("click", async (event)
     }
     renderRequests(requestState);
     toast(isResignationReinitiation
-      ? "Applicant may submit a new resignation request."
+      ? result.webhookSent === null
+        ? "Applicant may submit a new resignation request; this resignation was already reinitiated."
+        : result.webhookSent
+          ? "Applicant may submit a new resignation request. Webhook notification sent."
+          : "Applicant may submit a new resignation request, but the webhook notification could not be sent."
       : isExtensionRequest
         ? result.teamNotified
           ? "Extension request sent to the team for approval."
@@ -183,7 +187,8 @@ document.querySelector("#requests-list").addEventListener("click", async (event)
         : isExtensionDecision
           ? `LOA extension ${button.dataset.extensionDecision}.`
           : button.dataset.decision === "approved" ? "Request approved." : "Request rejected.",
-    isExtensionRequest && !result.teamNotified);
+    (isExtensionRequest && !result.teamNotified)
+      || (isResignationReinitiation && result.webhookSent === false));
   } catch (error) {
     button.disabled = false;
     toast(error.message, true);
