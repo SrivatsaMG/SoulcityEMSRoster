@@ -92,6 +92,7 @@ async function saveEntry(discordId, displayName, permissions, roleIds = []) {
 
 let roles = [];
 let accessUsers = [];
+let lastAccessDataLoadAt = 0;
 const permissionLabels = {
   manage_access: "Manage access",
   manage_requests: "Manage requests",
@@ -124,6 +125,7 @@ function renderEffectivePermissions(entry) {
 }
 
 async function loadRoles() {
+  lastAccessDataLoadAt = Date.now();
   const result = await api("/api/access-roles");
   roles = result.roles || [];
   renderRoles();
@@ -316,6 +318,38 @@ document.querySelector("#refresh-access-audit").addEventListener("click", async 
   catch (error) { toast(error.message, true); }
 });
 
+function hasUnsavedAccessChanges() {
+  const activeElement = document.activeElement;
+  if (activeElement.matches("input, textarea, select")
+    && activeElement.closest("#role-form, #access-form, #role-list")) return true;
+  if (document.querySelector(".role-name-edit:not([hidden])")) return true;
+  if (document.querySelector("#role-name").value.trim()) return true;
+  if (document.querySelector("#access-discord-id").value.trim()
+    || document.querySelector("#access-display-name").value.trim()) return true;
+  return document.querySelector(
+    "#role-permissions input:checked, #role-assignment input:checked",
+  ) !== null;
+}
+
+async function refreshAccessDataIfSafe() {
+  if (document.hidden || Date.now() - lastAccessDataLoadAt < 15_000 || hasUnsavedAccessChanges()) return;
+  lastAccessDataLoadAt = Date.now();
+  try {
+    await loadRoles();
+    await Promise.all([loadUsers(), loadAccessAudit()]);
+  } catch (error) {
+    console.warn("Could not refresh access management data.", error);
+  }
+}
+
+function startAccessDataRefresh() {
+  window.setInterval(refreshAccessDataIfSafe, 60_000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) void refreshAccessDataIfSafe();
+  });
+  window.addEventListener("focus", refreshAccessDataIfSafe);
+}
+
 async function initialize() {
   try {
     const me = await api("/api/me");
@@ -328,6 +362,7 @@ async function initialize() {
     await loadRoles();
     await loadUsers();
     await loadAccessAudit();
+    startAccessDataRefresh();
   } catch (error) {
     toast(error.message, true);
   }

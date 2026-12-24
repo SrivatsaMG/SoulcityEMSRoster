@@ -18,6 +18,7 @@ const state = {
   filters: { query: "", department: "", status: "", shift: "", certification: "" },
 };
 let pendingApplicationsTimer = null;
+let lastRosterLoadAt = 0;
 
 const rankHierarchy = {
   "Director": 1,
@@ -127,6 +128,7 @@ function configurePendingApplicationPolling() {
 }
 
 async function loadRoster() {
+  lastRosterLoadAt = Date.now();
   elements.errorState.hidden = true;
   elements.emptyState.hidden = true;
   document.querySelector("#system-status").classList.remove("offline");
@@ -1107,7 +1109,19 @@ if (oauthError) {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) void refreshPendingApplicationBadge();
+  if (!document.hidden) {
+    void refreshPendingApplicationBadge();
+    refreshRosterIfNeeded();
+  }
 });
 
+function refreshRosterIfNeeded() {
+  if (document.hidden || Date.now() - lastRosterLoadAt < 15_000) return;
+  if (document.querySelector("dialog[open]") || state.selectedMemberIds.length) return;
+  if (document.querySelector("#bulk-department-target")?.value) return;
+  void loadRoster();
+}
+
+window.addEventListener("focus", refreshRosterIfNeeded);
+window.setInterval(refreshRosterIfNeeded, 60_000);
 loadRoster();

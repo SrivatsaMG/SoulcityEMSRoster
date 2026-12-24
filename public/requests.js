@@ -20,6 +20,7 @@ function followingDate(value) {
 }
 
 let requestState = [];
+let lastRequestsLoadAt = 0;
 
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...options.headers };
@@ -100,6 +101,7 @@ function renderRequests(requests) {
 }
 
 async function loadRequests() {
+  lastRequestsLoadAt = Date.now();
   const result = await api("/api/loa");
   renderRequests(result.requests || []);
 }
@@ -122,16 +124,34 @@ async function refreshPendingApplicationBadge() {
 }
 
 function startPendingApplicationPolling() {
-  window.setInterval(() => {
-    if (!document.hidden) {
-      refreshPendingApplicationBadge().catch((error) => console.warn("Could not refresh the pending application indicator.", error));
-    }
-  }, 60_000);
+  window.setInterval(refreshRequestsIfSafe, 60_000);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) {
-      refreshPendingApplicationBadge().catch((error) => console.warn("Could not refresh the pending application indicator.", error));
-    }
+    if (!document.hidden) void refreshRequestsIfSafe();
   });
+  window.addEventListener("focus", refreshRequestsIfSafe);
+}
+
+function hasUnsavedReviewChanges() {
+  const activeElement = document.activeElement;
+  if (activeElement.matches("input, textarea")
+    && activeElement.closest("#requests-list")) return true;
+  if (document.querySelector("#requests-list button:disabled")) return true;
+  return [...document.querySelectorAll("#requests-list textarea, #requests-list input[type='date']")]
+    .some((field) => field.value.trim());
+}
+
+async function refreshRequestsIfSafe() {
+  if (document.hidden) return;
+  refreshPendingApplicationBadge().catch((error) => {
+    console.warn("Could not refresh the pending application indicator.", error);
+  });
+  if (Date.now() - lastRequestsLoadAt < 15_000 || hasUnsavedReviewChanges()) return;
+  lastRequestsLoadAt = Date.now();
+  try {
+    await loadRequests();
+  } catch (error) {
+    console.warn("Could not refresh application requests.", error);
+  }
 }
 
 document.querySelector("#requests-list").addEventListener("click", async (event) => {

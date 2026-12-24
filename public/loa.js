@@ -33,7 +33,10 @@ function followingDate(value) {
   return date.toISOString().slice(0, 10);
 }
 
+let lastHistoryLoadAt = 0;
+
 async function loadHistory() {
+  lastHistoryLoadAt = Date.now();
   const result = await api("/api/loa");
   const profile = result.profile || {};
   const requests = result.requests || [];
@@ -99,6 +102,33 @@ async function loadHistory() {
   `).join("") || "<p>No LOA requests submitted.</p>";
 }
 
+function hasUnsavedRequestChanges() {
+  const fields = document.querySelectorAll(
+    "#loa-form input, #loa-form textarea, #resignation-form input, #resignation-form textarea, #loa-history input, #loa-history textarea",
+  );
+  if ([...fields].some((field) => field.value.trim())) return true;
+  return document.activeElement.matches("input, textarea")
+    && document.activeElement.closest("#loa-form, #resignation-form, #loa-history");
+}
+
+async function refreshHistoryIfSafe(force = false) {
+  if (document.hidden || (!force && Date.now() - lastHistoryLoadAt < 5_000) || hasUnsavedRequestChanges()) return;
+  lastHistoryLoadAt = Date.now();
+  try {
+    await loadHistory();
+  } catch (error) {
+    console.warn("Could not refresh LOA request history.", error);
+  }
+}
+
+function startHistoryRefresh() {
+  window.setInterval(refreshHistoryIfSafe, 5_000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) void refreshHistoryIfSafe(true);
+  });
+  window.addEventListener("focus", () => void refreshHistoryIfSafe(true));
+}
+
 function setRequestFormAvailability(form, messageElement, allowed, message) {
   form.querySelectorAll("input, textarea, button").forEach((control) => {
     control.disabled = !allowed;
@@ -121,8 +151,14 @@ function selectRequest(type) {
   document.querySelector("#resignation-tab").className = `button ${isLoa ? "button-outline" : "button-primary"}`;
 }
 
-document.querySelector("#loa-tab").addEventListener("click", () => selectRequest("loa"));
-document.querySelector("#resignation-tab").addEventListener("click", () => selectRequest("resignation"));
+document.querySelector("#loa-tab").addEventListener("click", () => {
+  selectRequest("loa");
+  void refreshHistoryIfSafe(true);
+});
+document.querySelector("#resignation-tab").addEventListener("click", () => {
+  selectRequest("resignation");
+  void refreshHistoryIfSafe(true);
+});
 
 document.querySelector("#loa-history").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-end-loa], [data-request-extension]");
@@ -234,6 +270,7 @@ async function initialize() {
     }
     renderDiscordProfile("#loa-profile-chip", me);
     await loadHistory();
+    startHistoryRefresh();
   } catch (error) {
     toast(error.message, true);
   }
