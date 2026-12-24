@@ -34,6 +34,7 @@ const loaRequests = [
     applicant_rank: "Paramedic",
     request_type: "loa",
     status: "approved",
+    created_at: "2026-12-01T00:00:00.000Z",
     start_date: dateOffset(-2),
     end_date: dateOffset(7),
     reason: "Personal leave",
@@ -89,6 +90,22 @@ const loaRequests = [
     roster_status_restored_at: null,
     extension_status: "pending",
     extension_requested_end_date: dateOffset(14),
+  },
+  {
+    id: "00000000-0000-0000-0000-000000000005",
+    discord_id: "discord-user-id",
+    applicant_name: "Roster User",
+    applicant_rank: "Paramedic",
+    request_type: "loa",
+    status: "approved",
+    created_at: "2026-11-01T00:00:00.000Z",
+    start_date: dateOffset(-60),
+    end_date: dateOffset(30),
+    reason: "Older personal leave",
+    end_reminder_sent_at: null,
+    ended_notification_sent_at: null,
+    roster_status_restored_at: null,
+    extension_status: null,
   },
 ];
 const rosterMember = { id: "responder-1", discordId: "discord-user-id", status: "LOA" };
@@ -184,9 +201,10 @@ globalThis.fetch = async (input, options = {}) => {
     const matched = loaRequests.filter(matchesFilters);
     if (method === "GET") {
       if (url.searchParams.get("order") === "created_at.desc") {
-        matched.sort((left, right) => right.created_at.localeCompare(left.created_at));
+        matched.sort((left, right) => String(right.created_at || "").localeCompare(String(left.created_at || "")));
       }
-      return new Response(JSON.stringify(matched), { status: 200 });
+      const limit = Number(url.searchParams.get("limit"));
+      return new Response(JSON.stringify(limit ? matched.slice(0, limit) : matched), { status: 200 });
     }
     if (method === "POST") {
       const row = {
@@ -409,7 +427,7 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   assert.equal(loaRequests[0].extension_status, "pending");
   assert.equal(loaRequests[0].extension_requested_end_date, newEndDate);
   assert.equal(loaRequests[0].extension_reason, "I need more time to recover.");
-  assert.equal(loaRequests.length, 5);
+  assert.equal(loaRequests.length, 6);
   const duplicateExtension = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
     method: "PATCH",
     headers: {
@@ -560,16 +578,6 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   });
   assert.equal(csrfRejected.status, 403);
 
-  const logout = await localFetch(`${baseUrl}/api/auth/logout`, {
-    method: "POST",
-    headers: {
-      Cookie: sessionCookie,
-      Origin: baseUrl,
-    },
-  });
-  assert.equal(logout.status, 200);
-  assert.ok(responseCookies(logout).some((value) => value.startsWith("soulcity_session=;") && value.includes("Max-Age=0")));
-
   rosterRows.push({
     id: "cache-test-member",
     name: "Cached Responder",
@@ -600,6 +608,36 @@ test("Discord OAuth uses server-side PKCE and an encrypted HttpOnly session cook
   });
   assert.equal(secondRosterRead.status, 200);
   assert.equal(rosterReads, readsBeforeCache + 1);
+
+  const endLoa = await localFetch(`${baseUrl}/api/loa/${loaRequests[0].id}`, {
+    method: "PATCH",
+    headers: {
+      Cookie: sessionCookie,
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "end" }),
+  });
+  assert.equal(endLoa.status, 200);
+  assert.equal(loaRequests[0].status, "ended");
+  const nextLoa = await submitApplication({
+    requestType: "loa",
+    startDate: dateOffset(1),
+    endDate: dateOffset(7),
+    reason: "A new period of personal leave",
+  });
+  assert.equal(nextLoa.status, 201);
+  assert.equal((await nextLoa.json()).status, "pending");
+
+  const logout = await localFetch(`${baseUrl}/api/auth/logout`, {
+    method: "POST",
+    headers: {
+      Cookie: sessionCookie,
+      Origin: baseUrl,
+    },
+  });
+  assert.equal(logout.status, 200);
+  assert.ok(responseCookies(logout).some((value) => value.startsWith("soulcity_session=;") && value.includes("Max-Age=0")));
 });
 
 test("daily LOA cron sends end reminders and restores staff status on expiry", async (t) => {

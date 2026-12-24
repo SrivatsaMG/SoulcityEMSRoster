@@ -2261,12 +2261,13 @@ async function handleApi(request, response, url) {
         throw Object.assign(new Error("A reason of at least 5 characters is required."), { status: 400 });
       }
       if (requestType === "loa") {
-        const activeRequests = await supabaseLoaRequest("GET", {
+        const latestLoaRequests = await supabaseLoaRequest("GET", {
           discord_id: `eq.${discordId}`,
           request_type: "eq.loa",
-          status: "in.(pending,approved)",
+          order: "created_at.desc",
+          limit: "1",
         });
-        if (activeRequests.length) {
+        if (["pending", "approved"].includes(latestLoaRequests[0]?.status)) {
           throw Object.assign(new Error("You already have a pending or active LOA request."), { status: 409 });
         }
       } else {

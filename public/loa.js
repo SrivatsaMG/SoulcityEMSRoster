@@ -37,9 +37,10 @@ async function loadHistory() {
   const result = await api("/api/loa");
   const profile = result.profile || {};
   const requests = result.requests || [];
-  const hasOpenLoa = requests.some((request) => (
-    request.request_type === "loa" && ["pending", "approved"].includes(request.status)
+  const latestLoa = requests.find((request) => (
+    request.request_type === "loa" && request.discord_id === profile.discordId
   ));
+  const hasOpenLoa = ["pending", "approved"].includes(latestLoa?.status);
   const latestResignation = requests.find((request) => request.request_type === "resignation");
   setRequestFormAvailability(
     document.querySelector("#loa-form"),
